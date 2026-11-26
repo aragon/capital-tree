@@ -418,8 +418,8 @@ deploys Aragon's plugin repo registry, factory and PluginSetupProcessor locally,
 
 Once per network:
 
-1. Run `just init <network>` and configure `.env` or your `vars` store. Set `DEPLOYER_KEY` and
-   `ETHERSCAN_API_KEY` for deployment and verification, plus any address overrides below.
+1. Run `just init <network>` and configure `.env` or your `vars` store. Set `ETHERSCAN_API_KEY`
+   for verification, the signer (see below), plus any address overrides below.
 2. Upload `metadata/release.json`, `metadata/build.json` and every file in `metadata/components/`
    to IPFS (any pinning service).
 3. Put each `ipfs://...` link in `metadata/uris.json`: `release`, `build`, and each component's
@@ -435,13 +435,18 @@ just deploy
 `just predeploy` simulates `script/Deploy.s.sol:Deploy` without broadcasting. `just deploy` runs
 the unit tests, broadcasts the deployment, verifies contracts and writes a log under `logs/`.
 
+Without `DEPLOYER_KEY`, the scripts sign with the signer given to forge, so the key never sits in
+the environment. Import it once into an encrypted keystore with `cast wallet import <name>
+--interactive`, then run `just deploy --account <name>`; `--ledger` works the same way. The
+deployer keeps no rights over the registry or the plugin repo.
+
 | Variable                      | Meaning                                                                |
 | ----------------------------- | ---------------------------------------------------------------------- |
 | `MANAGEMENT_DAO_ADDRESS`      | Maintains the component registry; supplied by the selected network     |
 | `PLUGIN_REPO_FACTORY_ADDRESS` | Aragon's factory; supplied by the selected network                     |
 | `PLUGIN_REPO_SUBDOMAIN`       | Optional: the name under `plugin.dao.eth`, `capital-tree` by default   |
 | `PLUGIN_REPO_MAINTAINER`      | Optional: who can publish later versions, the managing DAO by default  |
-| `DEPLOYER_KEY`                | Required signing key for both deployment and installation preparation |
+| `DEPLOYER_KEY`                | Optional: signing key for deployment and installation preparation      |
 
 Override network addresses in `.env` or an editable `.env.<network>` using the same variable names.
 
@@ -452,7 +457,7 @@ Override network addresses in `.env` or an editable `.env.<network>` using the s
    amounts (in the token's smallest unit). The manager changes the components' settings; the
    guardian pauses and unpauses the flow. They can be the same address.
 2. Select the network with `just switch <network>`. Set `INSTALL_CONFIG=config/<yours>.json`
-   and `PLUGIN_REPO=0x...` in `.env`, and configure `DEPLOYER_KEY` in `.env` or `vars`.
+   and `PLUGIN_REPO=0x...` in `.env`. Sign as for the deployment: `--account <name>`, or `DEPLOYER_KEY`.
    `PLUGIN_SETUP_PROCESSOR_ADDRESS` comes from the selected network; override it using the same name.
 3. Simulate, then broadcast the preparation:
 

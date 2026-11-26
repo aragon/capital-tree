@@ -23,7 +23,8 @@ import {Recipes} from "./Recipes.sol";
 ///      - `INSTALL_CONFIG`: a file in `config/` (see the examples there)
 ///      - `PLUGIN_SETUP_PROCESSOR_ADDRESS`: Aragon's processor on that network
 ///      - `PLUGIN_REPO`: the plugin repo published by `Deploy.s.sol`
-///      - `DEPLOYER_KEY`: signing key for the installation preparation
+///      - `DEPLOYER_KEY` (optional): signing key for the installation preparation. Without it,
+///        forge's signer is used: pass `--account <keystore>` or `--ledger`.
 ///      Preparing is permissionless; nothing is installed until the DAO executes the actions.
 contract Install is Script {
     using stdJson for string;
@@ -38,7 +39,9 @@ contract Install is Script {
         PluginSetupProcessor _psp = PluginSetupProcessor(vm.envAddress("PLUGIN_SETUP_PROCESSOR_ADDRESS"));
         PluginRepo _repo = PluginRepo(vm.envAddress("PLUGIN_REPO"));
 
-        vm.startBroadcast(vm.envUint("DEPLOYER_KEY"));
+        uint256 _deployerKey = vm.envOr("DEPLOYER_KEY", uint256(0));
+        if (_deployerKey == 0) vm.startBroadcast();
+        else vm.startBroadcast(_deployerKey);
         (plugin, actions) = install(_psp, _repo, _config.readAddress(".dao"), _config);
         vm.stopBroadcast();
 
