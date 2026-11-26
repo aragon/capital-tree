@@ -27,10 +27,14 @@ contract GenericFillSolver is IFiller {
     /// @notice The plugin this solver triggers. Only its DAO can call `fillOffer`.
     CapitalTreePlugin public immutable plugin;
 
+    /// @notice The plugin's DAO, read once: a plugin's DAO never changes
+    address public immutable dao;
+
     constructor(address _authorized, CapitalTreePlugin _plugin) {
         if (_authorized == address(0)) revert InvalidAuthorized();
         authorized = _authorized;
         plugin = _plugin;
+        dao = address(_plugin.dao());
     }
 
     function _checkAuth(address _caller) internal view {
@@ -57,7 +61,7 @@ contract GenericFillSolver is IFiller {
     /// @inheritdoc IFiller
     /// @dev Runs the batch in `data` (`abi.encode(Action[])`). An ERC20 executor: its calls carry no ether.
     function fillOffer(IERC20, uint256, IERC20, uint256, bytes calldata data) external override {
-        if (msg.sender != address(plugin.dao())) revert Unauthorized();
+        if (msg.sender != dao) revert Unauthorized();
         Action[] memory calls = abi.decode(data, (Action[]));
         for (uint256 i; i < calls.length; ++i) {
             (bool ok,) = calls[i].to.call(calls[i].data);
