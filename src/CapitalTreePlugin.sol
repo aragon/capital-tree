@@ -32,6 +32,8 @@ import {TRIGGER_PERMISSION_ID, CONFIGURE_PERMISSION_ID, PAUSE_PERMISSION_ID} fro
 ///      recipient checks) and balance checks: the DAO spent no more than the node's input and
 ///      received at least its declared output. The children get that declared output, or
 ///      everything that arrived when the node is marked `forwardSurplus`.
+///      The balance checks rely on the DAO rejecting a nested `execute`: it must run OSx v1.3.0
+///      or later.
 contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGuardUpgradeable {
     /// @notice What the flow may spend; read at the start, committed at the end
     IBudget public budget;
