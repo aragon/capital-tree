@@ -81,6 +81,24 @@ contract CapitalTreePluginTest is Fixture {
         assertFalse(plugin.paused());
     }
 
+    /// @dev The guardian and the DAO can both hold PAUSE: a proposal's `pause` or `unpause` must not
+    ///      revert because the guardian got there first
+    function test_PauseAndUnpauseDoNothingWhenAlreadyThere() public {
+        vm.startPrank(manager);
+        plugin.unpause();
+        assertFalse(plugin.paused(), "still running");
+
+        plugin.pause();
+        vm.recordLogs();
+        plugin.pause();
+        assertTrue(plugin.paused(), "still paused");
+
+        plugin.unpause();
+        plugin.unpause();
+        assertFalse(plugin.paused(), "running again");
+        assertEq(vm.getRecordedLogs().length, 1, "only the real unpause emits");
+    }
+
     function test_RevertWhen_PauseUnauthorized() public {
         vm.expectRevert(
             abi.encodeWithSelector(

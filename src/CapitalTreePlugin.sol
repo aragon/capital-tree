@@ -164,8 +164,10 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
     }
 
     /// @notice Stops the flow until `unpause`. Called by the guardian.
+    /// @dev Does nothing when already paused, so a proposal's `pause` doesn't revert after the
+    ///      guardian's. The same goes for `unpause`.
     function pause() external auth(PAUSE_PERMISSION_ID) {
-        _pause();
+        if (!paused()) _pause();
     }
 
     /// @notice Resumes the flow. Called by the guardian.
@@ -173,7 +175,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
     ///      once, up to its caps. To resume from zero, the DAO unpauses and calls the stream's
     ///      `writeCheckpoint()` in the same proposal (it holds CHECKPOINT, and can grant itself PAUSE).
     function unpause() external auth(PAUSE_PERMISSION_ID) {
-        _unpause();
+        if (paused()) _unpause();
     }
 
     // Running the tree
