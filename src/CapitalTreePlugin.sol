@@ -184,7 +184,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
             if (_node.skipWhenEmpty) return;
             revert EmptyInput(_index);
         }
-        
+
         Asset memory _output;
         if (address(_node.action) == address(0)) {
             // If node has no action, the input becomes an output. Both point to the same memory;
@@ -258,7 +258,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
 
         _actionSnapshot = _action.preconditions(msg.sender, _data, _input, _output);
     }
-    
+
     /// @dev Runs `_daoActions` in one `dao.execute`. The execution ID and the errors share
     ///      `_executionIndex`: i for node i, nodes.length for the budget's commit. The ID packs the
     ///      plugin's address (20 bytes) and the nonce (8), the same for the whole trigger, then that
@@ -292,7 +292,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
     {
         address _dao = address(dao());
         _inBalance = _input.token.balanceOf(_dao);
-        if (_output.token != _input.token && (_output.amount != 0 || _forwardSurplus)) {
+        if (address(_output.token) != address(_input.token) && (_output.amount != 0 || _forwardSurplus)) {
             _outBalance = _output.token.balanceOf(_dao);
         }
     }
@@ -310,7 +310,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
         uint256 _outBefore
     ) internal view returns (uint256 _arrived) {
         (uint256 _inAfter, uint256 _outAfter) = _readBalances(_input, _output, _forwardSurplus);
-        if (_output.token == _input.token) {
+        if (address(_output.token) == address(_input.token)) {
             // Floor `before + output - input`, subtracting first so two balances are never added
             if (_output.amount <= _input.amount) {
                 _checkMinBalance(_index, _input.token, _inAfter, _inBefore, _input.amount - _output.amount);
@@ -425,7 +425,9 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
         } else {
             _checkOwnDao(address(_node.action));
             IBudget _boundBudget = _node.action.budget();
-            if (address(_boundBudget) != address(0) && _boundBudget != _budget) revert BudgetMismatch(_index);
+            if (address(_boundBudget) != address(0) && address(_boundBudget) != address(_budget)) {
+                revert BudgetMismatch(_index);
+            }
         }
         // Only an action can receive more than it declared, and only children can be given it
         if (_node.forwardSurplus && (address(_node.action) == address(0) || _childCount == 0)) {
@@ -452,6 +454,8 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
     /// @dev Rejects a component whose `dao()` isn't this plugin's DAO: implementations (bound to no
     ///      DAO) and other DAOs' components. It doesn't check that the component is a registered clone.
     function _checkOwnDao(address _component) internal view {
-        if (DaoAuthorizableUpgradeable(_component).dao() != dao()) revert ForeignComponent(_component);
+        if (address(DaoAuthorizableUpgradeable(_component).dao()) != address(dao())) {
+            revert ForeignComponent(_component);
+        }
     }
 }

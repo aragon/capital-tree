@@ -66,7 +66,7 @@ contract OpenFillAction is BaseAction {
         (IERC20 _demandedToken, uint256 _demandPerFill) = abi.decode(_settings, (IERC20, uint256));
         if (address(_budget) == address(0)) revert NoBudget();
         if (address(_demandedToken).code.length == 0) revert InvalidToken();
-        if (_demandedToken == _budget.token()) revert SameToken();
+        if (address(_demandedToken) == address(_budget.token())) revert SameToken();
 
         __DaoAuthorizableUpgradeable_init(_dao);
 
