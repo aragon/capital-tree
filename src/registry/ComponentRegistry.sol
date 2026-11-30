@@ -31,6 +31,9 @@ contract ComponentRegistry is DaoAuthorizable {
     /// @notice Emitted when a component implementation is registered
     event ComponentRegistered(bytes32 indexed id, address implementation, bytes metadata);
 
+    /// @notice Thrown when the id is zero, which recipes use for "no component here"
+    error InvalidId();
+
     /// @notice Thrown when the id already has an entry
     error AlreadyRegistered(bytes32 id);
 
@@ -59,6 +62,7 @@ contract ComponentRegistry is DaoAuthorizable {
     }
 
     function _register(Registration memory _registration) internal {
+        if (_registration.id == bytes32(0)) revert InvalidId();
         if (entries[_registration.id].implementation != address(0)) revert AlreadyRegistered(_registration.id);
         if (_registration.implementation.code.length == 0) revert NotAContract(_registration.implementation);
 
