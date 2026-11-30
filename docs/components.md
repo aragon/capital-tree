@@ -13,8 +13,10 @@ covers how budgets, actions and splitters fit together.
 Budget · [`src/budgets/StreamBudget.sol`](../src/budgets/StreamBudget.sol) · settings in
 [`metadata/components/StreamBudget.json`](../metadata/components/StreamBudget.json)
 
-A stream that never jumps, built for Dutch auctions where a jump in the offer would be taken by
-a filler in the same block. It pays from the DAO's own balance; its commit restarts it from zero.
+A stream that doesn't jump when the DAO is funded, built for Dutch auctions where a jump in the
+offer would be taken by a filler in the same block. The one exception is an
+[outflow nothing recorded](#outflows-by-another-path). It pays from the DAO's own balance; its
+commit restarts it from zero.
 
 ```
 available = min(baseAmount + rate × (now − baseTimestamp), lastSeenBalance, daoBalance, maxBudget)
@@ -42,7 +44,7 @@ xychart-beta
 | ------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `sync()`                                                | anyone                       | Carries the current amount forward and records the DAO balance. Never raises the amount.                                                |
 | `writeCheckpoint()`                                     | `CHECKPOINT_PERMISSION_ID`   | Restarts from zero. The first call, in the install proposal, starts the stream. The plugin runs it through the DAO after every trigger. |
-| `setAmountPerEpoch`, `setMaxBudget`, `setEpochInterval` | `SET_SETTINGS_PERMISSION_ID` | Sync first, so time already elapsed keeps the old values. `amountPerEpoch` is at most `type(uint128).max`.                              |
+| `setAmountPerEpoch`, `setMaxBudget`, `setEpochInterval` | `SET_SETTINGS_PERMISSION_ID` | Sync first. A new rate or interval keeps what accrued; a lower cap cuts it at once. `amountPerEpoch` ≤ `type(uint128).max`.             |
 
 After a deposit the amount stays frozen until someone calls `sync()`: run a keeper, or add a
 `sync()` action wherever revenue enters the DAO.
@@ -63,12 +65,12 @@ and can grant itself PAUSE).
 
 ### Outflows by another path
 
-Only a `sync()` records a fall in the DAO balance. If another proposal or flow moves the token out
-and no sync follows, the curve keeps growing behind the live balance, and when funds come back the
-amount jumps to what accrued meanwhile, bounded by the balance seen at the last sync and by the
-cap. In an auction, a filler takes that jump at the worst price; an uncapped stream pays it at
-once. A sync when the funds come back doesn't undo it, so **every proposal that moves the stream's
-token out of the DAO must end with a `sync()` action.**
+Only a `sync()` or a checkpoint records a fall in the DAO balance. If another proposal or flow moves
+the token out and neither follows, the curve keeps growing behind the live balance, and when funds
+come back the amount jumps to what accrued meanwhile, bounded by the balance seen at the last
+checkpoint or sync and by the cap. In an auction, a filler takes that jump at the worst price; an
+uncapped stream pays it at once. A sync when the funds come back doesn't undo it, so **every
+proposal that moves the stream's token out of the DAO must end with a `sync()` action.**
 
 The reverse is safe for the DAO: a sync while the balance is briefly low restarts the curve lower,
 which anyone can time to slow the stream but never to speed it up.

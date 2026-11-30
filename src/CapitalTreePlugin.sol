@@ -21,14 +21,15 @@ import {TRIGGER_PERMISSION_ID, CONFIGURE_PERMISSION_ID, PAUSE_PERMISSION_ID} fro
 ///         once; every node passes its output to its children (split by a splitter when there are
 ///         several); leaves consume what they receive (transfer, burn, keep). The budget commits
 ///         once, after the whole tree ran.
-/// @dev Every node that receives something must succeed: every node takes exactly its input, and
+/// @dev Every node that receives something must succeed: every node spends at most its input, and
 ///      leaves output nothing. Anything else reverts the whole trigger. A node that receives
 ///      nothing reverts it too, unless it's marked `skipWhenEmpty`: then neither it nor anything
 ///      below it runs.
 ///      Nodes run depth first. Each node with an action is built (view) just before it executes,
 ///      so after its parent and its earlier siblings' whole subtrees ran: it reads the state their
 ///      external calls left. Its input was fixed before that, when its parent's output was split.
-///      It executes in its own `dao.execute`, followed by the action's postconditions (such as
+///      It executes in its own `dao.execute` (no DAO call when it builds no DAO actions, as
+///      `KeepAction`), followed by the action's postconditions (such as
 ///      recipient checks) and balance checks: the DAO spent no more than the node's input and
 ///      received at least its declared output. The children get that declared output, or
 ///      everything that arrived when the node is marked `forwardSurplus`.
@@ -351,6 +352,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
 
     /// @dev Whatever the nodes did, the DAO lost at most `_maxSpend` of the budget's token since
     ///      `_before`. Each node is checked on its own; this catches anything that slips between them.
+    ///      It runs before the budget commits, so the commit's DAO actions are not covered.
     function _checkBudgetSpend(IERC20 _token, uint256 _maxSpend, uint256 _before) internal view {
         uint256 _after = _token.balanceOf(address(dao()));
         if (_before > _maxSpend && _after < _before - _maxSpend) {

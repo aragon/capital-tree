@@ -14,7 +14,7 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/const
 /// @title StreamBudget
 /// @notice A streaming pot whose available amount only grows while the DAO can fund it. Built
 ///         for Dutch auctions (`OpenFillAction`), where the offered amount must rise continuously
-///         and never jump.
+///         and not jump when funds arrive.
 /// @dev **Why not a plain stream.** `min(rate x elapsed, balance)` caps the amount by the balance
 ///      but does not stop the clock, so while the DAO is short the elapsed time keeps accruing out
 ///      of sight. When funds arrive, the cap lifts and the amount jumps to the whole backlog, which
@@ -36,7 +36,9 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/const
 ///        the spend. The plugin runs it once, after the whole flow (`commitActions`).
 ///      - The DAO balance itself caps the amount if funds leave by another path after the last
 ///        sync.
-///      - Every setter syncs first, so a parameter change never alters what has already accrued.
+///      - Every setter syncs first. A change of the rate or the interval never alters what has
+///        already accrued. `setMaxBudget` applies the new cap to the whole amount at once: a cap
+///        below what has accrued hides the excess, and the next checkpoint discards it.
 ///
 ///      **Start.** Nothing accrues until the first checkpoint. The install proposal calls
 ///      `writeCheckpoint()` right after applying the installation, so the stream doesn't grow while
@@ -52,15 +54,16 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/const
 ///      is safe (the amount never rises) but stalls the stream, so operators should run a keeper
 ///      or add a `sync()` action wherever revenue enters the DAO.
 ///
-///      **Outflows by another path.** Only a sync records a fall in the DAO balance. If the token
-///      leaves the DAO by another path (another proposal or flow) and no sync follows, the curve
-///      keeps growing behind the live balance. When funds come back, the amount jumps to what
-///      accrued meanwhile, bounded by the stale `lastSeenBalance` and `maxBudget`: in an auction, a
-///      filler takes it at the worst price, and an uncapped stream pays it at once. A sync when the
-///      funds come back doesn't undo the jump. Only a sync right after the outflow prevents it, so
-///      every proposal that moves the token out of the DAO must end with a `sync()` action.
-///      Conversely, a sync while the balance is briefly low restarts the curve lower: never a loss
-///      for the DAO, but anyone can time one to slow the stream.
+///      **Outflows by another path.** Only a sync or a checkpoint records a fall in the DAO
+///      balance. If the token leaves the DAO by another path (another proposal or flow)
+///      and neither follows, the curve keeps growing behind the live balance. When funds
+///      come back, the amount jumps to what accrued meanwhile, bounded by the stale
+///      `lastSeenBalance` and `maxBudget`: in an auction, a filler takes it at the worst
+///      price, and an uncapped stream pays it at once. A sync when the funds come back
+///      doesn't undo the jump. Only a sync or a checkpoint right after the outflow
+///      prevents it, so every proposal that moves the token out of the DAO must end with a
+///      `sync()` action. Conversely, a sync while the balance is briefly low restarts the
+///      curve lower: never a loss for the DAO, but anyone can time one to slow the stream.
 ///
 ///      One flow per instance.
 contract StreamBudget is ICheckpointedBudget, BaseComponent {
