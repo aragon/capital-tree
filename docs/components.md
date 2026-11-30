@@ -44,7 +44,7 @@ xychart-beta
 | ------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `sync()`                                                | anyone                       | Carries the current amount forward and records the DAO balance. Never raises the amount.                                                |
 | `writeCheckpoint()`                                     | `CHECKPOINT_PERMISSION_ID`   | Restarts from zero. The first call, in the install proposal, starts the stream. The plugin runs it through the DAO after every trigger. |
-| `setAmountPerEpoch`, `setMaxBudget`, `setEpochInterval` | `SET_SETTINGS_PERMISSION_ID` | Sync first. A new rate or interval keeps what accrued; a lower cap cuts it at once. `amountPerEpoch` ≤ `type(uint128).max`.             |
+| `setRate`, `setMaxBudget`                               | `SET_SETTINGS_PERMISSION_ID` | Sync first. A new rate keeps what accrued; a lower cap cuts it at once. `amountPerEpoch` ≤ `type(uint128).max`.                         |
 
 After a deposit the amount stays frozen until someone calls `sync()`: run a keeper, or add a
 `sync()` action wherever revenue enters the DAO.

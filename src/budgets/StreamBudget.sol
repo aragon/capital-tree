@@ -36,7 +36,7 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/const
 ///        the spend. The plugin runs it once, after the whole flow (`commitActions`).
 ///      - The DAO balance itself caps the amount if funds leave by another path after the last
 ///        sync.
-///      - Every setter syncs first. A change of the rate or the interval never alters what has
+///      - Every setter syncs first. A change of the rate (`setRate`) never alters what has
 ///        already accrued. `setMaxBudget` applies the new cap to the whole amount at once: a cap
 ///        below what has accrued hides the excess, and the next checkpoint discards it.
 ///
@@ -94,14 +94,11 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
     /// @notice Emitted when the budget is initialized
     event BudgetSettingsUpdated(IERC20 token, uint256 amountPerEpoch, uint256 maxBudget, uint256 epochInterval);
 
-    /// @notice Emitted when the growth per epoch is updated
-    event AmountPerEpochUpdated(uint256 amountPerEpoch);
+    /// @notice Emitted when the rate is updated
+    event RateUpdated(uint256 amountPerEpoch, uint256 epochInterval);
 
     /// @notice Emitted when the cap is updated
     event MaxBudgetUpdated(uint256 maxBudget);
-
-    /// @notice Emitted when the epoch interval is set or updated
-    event EpochIntervalUpdated(uint256 epochInterval);
 
     /// @notice Emitted when a checkpoint restarts the amount from zero. The first one starts the stream.
     /// @param lastSeenBalance The DAO balance recorded
@@ -136,9 +133,8 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
         __DaoAuthorizableUpgradeable_init(_dao);
 
         token = _token;
-        _setAmountPerEpoch(_amountPerEpoch);
+        _setRate(_amountPerEpoch, _epochInterval);
         maxBudget = _maxBudget;
-        _setEpochInterval(_epochInterval);
 
         emit BudgetSettingsUpdated(_token, _amountPerEpoch, _maxBudget, _epochInterval);
     }
@@ -197,17 +193,16 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
         emit MaxBudgetUpdated(_maxBudget);
     }
 
-    /// @notice Updates how much the available amount grows per epoch
-    function setAmountPerEpoch(uint256 _amountPerEpoch) external virtual auth(SET_SETTINGS_PERMISSION_ID) {
+    /// @notice Updates the rate: how much the available amount grows per epoch, and how long an epoch is
+    /// @dev Both factors change in one call, so the stream never runs at a mix of the old and the new rate
+    function setRate(uint256 _amountPerEpoch, uint256 _epochInterval)
+        external
+        virtual
+        auth(SET_SETTINGS_PERMISSION_ID)
+    {
         _sync(true);
-        _setAmountPerEpoch(_amountPerEpoch);
-        emit AmountPerEpochUpdated(_amountPerEpoch);
-    }
-
-    /// @notice Updates the epoch interval, which changes the growth rate
-    function setEpochInterval(uint256 _epochInterval) external virtual auth(SET_SETTINGS_PERMISSION_ID) {
-        _sync(true);
-        _setEpochInterval(_epochInterval);
+        _setRate(_amountPerEpoch, _epochInterval);
+        emit RateUpdated(_amountPerEpoch, _epochInterval);
     }
 
     // Internal
@@ -227,7 +222,7 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
     }
 
     /// @dev Records the balance and restarts the curve when a cap hides growth or `_rebase` is true.
-    ///      Rate setters force a rebase; public syncs leave uncapped curves untouched to preserve rounding.
+    ///      `setRate` forces a rebase; public syncs leave uncapped curves untouched to preserve rounding.
     function _sync(bool _rebase) internal virtual {
         uint256 _balance = _daoBalance();
         uint256 _amount = _available(_balance);
@@ -254,15 +249,11 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
         emit CheckpointWritten(_balance);
     }
 
-    function _setAmountPerEpoch(uint256 _amountPerEpoch) internal virtual {
+    function _setRate(uint256 _amountPerEpoch, uint256 _epochInterval) internal virtual {
         if (_amountPerEpoch > MAX_AMOUNT_PER_EPOCH) revert InvalidAmountPerEpoch();
-        amountPerEpoch = _amountPerEpoch;
-    }
-
-    function _setEpochInterval(uint256 _epochInterval) internal virtual {
         if (_epochInterval == 0) revert InvalidEpochInterval();
+        amountPerEpoch = _amountPerEpoch;
         epochInterval = _epochInterval;
-        emit EpochIntervalUpdated(_epochInterval);
     }
 
     /// @dev The DAO's current balance of the streamed token

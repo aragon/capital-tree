@@ -20,8 +20,7 @@ contract StreamBudgetTest is Fixture {
     function testFuzz_GrowsAtRatePerEpoch(uint128 _rate, uint64 _interval, uint64 _elapsed, uint128 _cap) public {
         _interval = uint64(bound(_interval, 1, type(uint64).max));
         vm.startPrank(manager);
-        budget.setAmountPerEpoch(_rate);
-        budget.setEpochInterval(_interval);
+        budget.setRate(_rate, _interval);
         budget.setMaxBudget(_cap);
         vm.stopPrank();
         assertEq(_available(budget), 0);
@@ -36,7 +35,7 @@ contract StreamBudgetTest is Fixture {
         _rate = bound(_rate, 0, DAO_A);
         _elapsed = bound(_elapsed, 0, EPOCH);
         vm.prank(manager);
-        budget.setAmountPerEpoch(_rate);
+        budget.setRate(_rate, EPOCH);
         vm.warp(block.timestamp + _elapsed);
         assertEq(_available(budget), _rate * _elapsed / EPOCH);
     }
@@ -112,21 +111,34 @@ contract StreamBudgetTest is Fixture {
         assertEq(budget.baseTimestamp(), block.timestamp);
     }
 
-    function testFuzz_SetAmountPerEpochKeepsWhatAccrued(uint128 _newRate, uint64 _before, uint64 _after) public {
+    function testFuzz_SetRateKeepsWhatAccrued(uint128 _newRate, uint64 _interval, uint64 _before, uint64 _after)
+        public
+    {
         // Keep this setter campaign below the balance cap; full-width rates are covered above.
         _newRate = uint128(bound(_newRate, 0, DAO_A / 2));
+        _interval = uint64(bound(_interval, 1, 2 * EPOCH));
         _before = uint64(bound(_before, 0, EPOCH));
-        _after = uint64(bound(_after, 0, EPOCH));
+        _after = uint64(bound(_after, 0, _interval));
         vm.warp(block.timestamp + _before);
         uint256 _accrued = _available(budget);
+        vm.expectEmit(address(budget));
+        emit StreamBudget.RateUpdated(_newRate, _interval);
         vm.prank(manager);
-        budget.setAmountPerEpoch(_newRate);
+        budget.setRate(_newRate, _interval);
+        assertEq(budget.amountPerEpoch(), _newRate);
+        assertEq(budget.epochInterval(), _interval);
         assertEq(_available(budget), _accrued, "no change in the same block");
         assertEq(budget.baseAmount(), _accrued);
         assertEq(budget.baseTimestamp(), block.timestamp);
         vm.warp(block.timestamp + _after);
-        uint256 _expected = _accrued + uint256(_newRate) * _after / EPOCH;
+        uint256 _expected = _accrued + uint256(_newRate) * _after / _interval;
         assertEq(_available(budget), _expected < DAO_A ? _expected : DAO_A);
+    }
+
+    function test_RevertWhen_TheEpochIntervalIsZero() public {
+        vm.prank(manager);
+        vm.expectRevert(StreamBudget.InvalidEpochInterval.selector);
+        budget.setRate(RATE, 0);
     }
 
     function testFuzz_RaisingMaxBudgetDoesNotJump(uint256 _cap) public {
@@ -140,22 +152,6 @@ contract StreamBudgetTest is Fixture {
         assertEq(_available(budget), _cap, "hidden accrual must not be released");
         vm.warp(block.timestamp + EPOCH);
         assertEq(_available(budget), _cap + RATE < DAO_A ? _cap + RATE : DAO_A);
-    }
-
-    function testFuzz_SetEpochIntervalKeepsWhatAccrued(uint64 _interval, uint64 _before, uint64 _after) public {
-        _interval = uint64(bound(_interval, 1, 2 * EPOCH));
-        _before = uint64(bound(_before, 0, EPOCH));
-        _after = uint64(bound(_after, 0, _interval));
-        vm.warp(block.timestamp + _before);
-        uint256 _accrued = _available(budget);
-        vm.prank(manager);
-        budget.setEpochInterval(_interval);
-        assertEq(_available(budget), _accrued);
-        assertEq(budget.baseAmount(), _accrued);
-        assertEq(budget.baseTimestamp(), block.timestamp);
-        vm.warp(block.timestamp + _after);
-        uint256 _expected = _accrued + RATE * _after / _interval;
-        assertEq(_available(budget), _expected < DAO_A ? _expected : DAO_A);
     }
 
     function test_RevertWhen_WriteCheckpointUnauthorized() public {
@@ -173,14 +169,14 @@ contract StreamBudgetTest is Fixture {
                 DaoUnauthorized.selector, address(dao), address(budget), address(this), SET_SETTINGS_PERMISSION_ID
             )
         );
-        budget.setAmountPerEpoch(1);
+        budget.setRate(1, EPOCH);
     }
 
     function testFuzz_TheHighestRateNeverOverflows(uint64 _elapsed) public {
         _elapsed = uint64(bound(_elapsed, 1, type(uint64).max));
         uint256 _highest = budget.MAX_AMOUNT_PER_EPOCH();
         vm.prank(manager);
-        budget.setAmountPerEpoch(_highest);
+        budget.setRate(_highest, EPOCH);
         vm.warp(block.timestamp + _elapsed);
         assertEq(_available(budget), DAO_A, "capped by the balance, not reverting");
     }
@@ -189,7 +185,7 @@ contract StreamBudgetTest is Fixture {
         _tooHigh = bound(_tooHigh, budget.MAX_AMOUNT_PER_EPOCH() + 1, type(uint256).max);
         vm.prank(manager);
         vm.expectRevert(StreamBudget.InvalidAmountPerEpoch.selector);
-        budget.setAmountPerEpoch(_tooHigh);
+        budget.setRate(_tooHigh, EPOCH);
         StreamBudget _budget = StreamBudget(ProxyLib.deployMinimalProxy(address(new StreamBudget()), ""));
         vm.expectRevert(StreamBudget.InvalidAmountPerEpoch.selector);
         _budget.initialize(dao, _noDeps(), abi.encode(tokenA, _tooHigh, 0, EPOCH));
@@ -214,11 +210,7 @@ contract StreamBudgetTest is Fixture {
         vm.expectEmit(address(_budget));
         emit StreamBudget.Synced(0, DAO_A, false);
         vm.prank(manager);
-        _budget.setAmountPerEpoch(2 * RATE);
-        vm.expectEmit(address(_budget));
-        emit StreamBudget.Synced(0, DAO_A, false);
-        vm.prank(manager);
-        _budget.setEpochInterval(EPOCH);
+        _budget.setRate(2 * RATE, EPOCH);
         assertEq(_budget.baseTimestamp(), 0, "setters must not start the clock");
         vm.warp(block.timestamp + EPOCH);
         assertEq(_available(_budget), 0, "neither a sync nor a setter starts it");
