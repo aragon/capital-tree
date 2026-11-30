@@ -63,10 +63,10 @@ Read these first:
 
 | Role                | Holds                                                           | Can                                                                         |
 | ------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| DAO                 | `CONFIGURE` on the plugin; `CHECKPOINT` on the stream           | Replace the flow (`setFlow`); restart the stream. Fully trusted             |
+| DAO                 | `CONFIGURE` on the plugin; `CHECKPOINT`, `SYNC` on the stream   | Replace the flow (`setFlow`); restart and sync the stream. Fully trusted    |
 | Plugin              | `EXECUTE` on the DAO                                            | Run the actions that the flow's components build                            |
 | Triggerer           | `TRIGGER` on the plugin                                         | Run the flow. Usually anyone (`ANY_ADDR`), so untrusted                     |
-| Manager             | `SET_SETTINGS` on components                                    | Change a stream's rate and cap, an open fill's demand, a splitter's weights |
+| Manager             | `SET_SETTINGS` on components; `SYNC` on the stream              | Change rate, cap, demand and weights; sync the stream after a deposit       |
 | Guardian            | `PAUSE` on the plugin                                           | Pause and unpause the flow                                                  |
 | `OpenFillAction`    | `CHECKPOINT` on its stream                                      | Restart the stream when its demand changes                                  |
 | Registry maintainer | `REGISTER` on `ComponentRegistry` (granted by the managing DAO) | Register new implementations; entries are write-once                        |

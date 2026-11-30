@@ -9,7 +9,7 @@ import {Action} from "@aragon/osx-commons-contracts/src/executors/IExecutor.sol"
 import {IBudget, ICheckpointedBudget} from "../interfaces/IBudget.sol";
 import {IComponent} from "../interfaces/IComponent.sol";
 import {BaseComponent} from "../base/BaseComponent.sol";
-import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/constants.sol";
+import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID, SYNC_PERMISSION_ID} from "../lib/constants.sol";
 
 /// @title StreamBudget
 /// @notice A streaming pot whose available amount only grows while the DAO can fund it. Built
@@ -27,7 +27,7 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/const
 ///      - `lastSeenBalance` is the DAO balance seen at the last checkpoint or sync. A deposit
 ///        does not move it, so the amount cannot rise above it until a transaction picks the
 ///        deposit up.
-///      - `sync()` (permissionless) records the DAO balance. If a cap is hiding growth, it also
+///      - `sync()` (`SYNC_PERMISSION_ID`) records the DAO balance. If a cap is hiding growth, it also
 ///        stores the current amount as `baseAmount` and sets `baseTimestamp` to now. The amount
 ///        is the same just before and just after a sync, so hidden growth is discarded and the
 ///        stream resumes from where it froze. An uncapped curve is left untouched, so calling it
@@ -50,9 +50,10 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/const
 ///      auction, a filler takes it at the worst price. To resume from zero, the DAO unpauses and
 ///      calls `writeCheckpoint()` in the same proposal (it holds CHECKPOINT, and can grant itself PAUSE).
 ///
-///      **Liveness.** After a deposit the amount stays frozen until someone calls `sync()`. That
-///      is safe (the amount never rises) but stalls the stream, so operators should run a keeper
-///      or add a `sync()` action wherever revenue enters the DAO.
+///      **Liveness.** After a deposit the amount stays frozen until a holder of
+///      `SYNC_PERMISSION_ID` calls `sync()`. That is safe (the amount never rises) but stalls the
+///      stream, so the manager should sync after revenue arrives, or the proposal that brings it
+///      in should end with a `sync()` action.
 ///
 ///      **Outflows by another path.** Only a sync or a checkpoint records a fall in the DAO
 ///      balance. If the token leaves the DAO by another path (another proposal or flow)
@@ -63,7 +64,7 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/const
 ///      doesn't undo the jump. Only a sync or a checkpoint right after the outflow
 ///      prevents it, so every proposal that moves the token out of the DAO must end with a
 ///      `sync()` action. Conversely, a sync while the balance is briefly low restarts the
-///      curve lower: never a loss for the DAO, but anyone can time one to slow the stream.
+///      curve lower: never a loss for the DAO, but it slows the stream.
 ///
 ///      One flow per instance.
 contract StreamBudget is ICheckpointedBudget, BaseComponent {
@@ -154,7 +155,8 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
     }
 
     /// @inheritdoc IComponent
-    /// @dev The DAO executes the commit, which writes a checkpoint
+    /// @dev The DAO executes the commit, which writes a checkpoint, and the `sync()` actions of
+    ///      its proposals
     function requiredPermissions(address _dao, address, address)
         external
         view
@@ -162,16 +164,19 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
         override
         returns (Permission[] memory _permissions)
     {
-        _permissions = new Permission[](1);
+        _permissions = new Permission[](2);
         _permissions[0] = Permission(address(this), _dao, CHECKPOINT_PERMISSION_ID);
+        _permissions[1] = Permission(address(this), _dao, SYNC_PERMISSION_ID);
     }
 
     // Lifecycle
 
     /// @notice Carries the current amount forward and records the DAO balance
-    /// @dev Permissionless: it never raises the current amount, it only lets the amount resume
-    ///      growing after a deposit (or follow the balance down after an outflow).
-    function sync() external virtual {
+    /// @dev It never raises the current amount, it only lets the amount resume growing after a
+    ///      deposit (or follow the balance down after an outflow). Not open to anyone: inside
+    ///      another flow's fill the DAO briefly holds the filler's payment, and a sync at that
+    ///      moment would record a balance the DAO never keeps.
+    function sync() external virtual auth(SYNC_PERMISSION_ID) {
         _sync(false);
     }
 

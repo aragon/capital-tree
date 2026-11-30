@@ -8,6 +8,7 @@ import {
     TRIGGER_PERMISSION_ID,
     PAUSE_PERMISSION_ID,
     SET_SETTINGS_PERMISSION_ID,
+    SYNC_PERMISSION_ID,
     RATIO_BASE
 } from "../src/lib/constants.sol";
 
@@ -184,7 +185,9 @@ library Recipes {
         _budget.id = STREAM_BUDGET;
         _budget.settings = abi.encode(_stream.token, _stream.amountPerEpoch, _stream.maxBudget, _stream.epochInterval);
 
-        _budget.permissions = _managerPermission(_manager);
+        _budget.permissions = new Setup.Grant[](2);
+        _budget.permissions[0] = Setup.Grant(_manager, SET_SETTINGS_PERMISSION_ID);
+        _budget.permissions[1] = Setup.Grant(_manager, SYNC_PERMISSION_ID);
     }
 
     function _openFill(address _manager, Swap memory _swap) private pure returns (Setup.Component memory _action) {

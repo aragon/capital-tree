@@ -306,7 +306,7 @@ trusts the registry's components. For example:
 
 ```text
 budget: StreamBudget(settings)
-  permissions: manager → SET_SETTINGS
+  permissions: manager → SET_SETTINGS, manager → SYNC
 nodes:
   0: OpenFill(settings), children [1]
      permissions: manager → SET_SETTINGS

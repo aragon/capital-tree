@@ -81,8 +81,9 @@ at least one raw token unit; zero-sized child inputs revert.
 
 ## Execution details
 
-- Revenue goes to the DAO, not the plugin. Call `budget.sync()` after incoming
-  USDC so the funded stream resumes; the fork test exercises this path.
+- Revenue goes to the DAO, not the plugin. The DAO or the manager calls
+  `budget.sync()` after incoming USDC so the funded stream resumes (it needs
+  `SYNC_PERMISSION_ID`); the fork test exercises this path.
 - OpenFill is a Dutch auction with a fixed KAT demand and an increasing USDC
   offer. Fillers compete to execute when profitable. It does not enforce an
   oracle market price or guarantee immediate execution.

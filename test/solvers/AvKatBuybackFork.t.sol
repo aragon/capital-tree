@@ -79,6 +79,7 @@ contract AvKatBuybackForkTest is BuybackDonateFixture {
         solver = new GenericFillSolver(address(this), plugin);
         // Fund AFTER budget initialization to exercise the revenue-arrival sync path.
         deal(address(USDC), address(dao), USDC_IN);
+        vm.prank(address(dao));
         budget.sync();
         vm.warp(_forkTimestamp + EPOCH);
     }

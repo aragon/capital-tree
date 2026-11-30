@@ -6,7 +6,7 @@ import {DaoUnauthorized} from "@aragon/osx-commons-contracts/src/permission/auth
 import {ProxyLib} from "@aragon/osx-commons-contracts/src/utils/deployment/ProxyLib.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {StreamBudget} from "../src/budgets/StreamBudget.sol";
-import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../src/lib/constants.sol";
+import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID, SYNC_PERMISSION_ID} from "../src/lib/constants.sol";
 import {Fixture} from "./helpers/Fixture.sol";
 
 contract StreamBudgetTest is Fixture {
@@ -44,6 +44,7 @@ contract StreamBudgetTest is Fixture {
         StreamBudget _slow = _deployBudget(1, 0);
         for (uint256 i; i < 24; ++i) {
             vm.warp(block.timestamp + 1 hours);
+            vm.prank(manager);
             _slow.sync();
         }
         assertEq(_available(_slow), 1);
@@ -56,6 +57,7 @@ contract StreamBudgetTest is Fixture {
         assertEq(_available(budget), DAO_A, "deposit must not lift the cap");
         vm.expectEmit(address(budget));
         emit StreamBudget.Synced(DAO_A, DAO_A + _deposit, true);
+        vm.prank(manager);
         budget.sync();
         assertEq(_available(budget), DAO_A, "sync must not jump");
         vm.warp(block.timestamp + EPOCH);
@@ -70,6 +72,7 @@ contract StreamBudgetTest is Fixture {
         StreamBudget _slow = _deployBudget(_rate, 0);
         for (uint256 i; i < _steps; ++i) {
             vm.warp(block.timestamp + _seconds);
+            vm.prank(manager);
             _slow.sync();
         }
         assertEq(_available(_slow), uint256(_rate) * _steps * _seconds / EPOCH);
@@ -81,7 +84,7 @@ contract StreamBudgetTest is Fixture {
 
         vm.expectEmit(address(budget));
         emit StreamBudget.Synced(RATE / 2, DAO_A, false);
-        vm.prank(alice);
+        vm.prank(address(dao));
         budget.sync();
 
         assertEq(budget.baseAmount(), 0);
@@ -163,6 +166,15 @@ contract StreamBudgetTest is Fixture {
         budget.writeCheckpoint();
     }
 
+    /// A sync records the DAO's balance, which is briefly higher inside another flow's fill
+    function test_RevertWhen_SyncUnauthorized() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(DaoUnauthorized.selector, address(dao), address(budget), alice, SYNC_PERMISSION_ID)
+        );
+        vm.prank(alice);
+        budget.sync();
+    }
+
     function test_RevertWhen_SetterUnauthorized() public {
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -199,6 +211,7 @@ contract StreamBudgetTest is Fixture {
             )
         );
         dao.grant(address(_budget), manager, SET_SETTINGS_PERMISSION_ID);
+        dao.grant(address(_budget), manager, SYNC_PERMISSION_ID);
         dao.grant(address(_budget), address(dao), CHECKPOINT_PERMISSION_ID);
 
         vm.warp(block.timestamp + _voteDuration); // the vote
@@ -206,6 +219,7 @@ contract StreamBudgetTest is Fixture {
 
         vm.expectEmit(address(_budget));
         emit StreamBudget.Synced(0, DAO_A, false);
+        vm.prank(manager);
         _budget.sync();
         vm.expectEmit(address(_budget));
         emit StreamBudget.Synced(0, DAO_A, false);

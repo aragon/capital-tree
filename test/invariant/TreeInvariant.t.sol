@@ -50,6 +50,7 @@ contract Handler is Test {
     }
 
     function sync() external {
+        vm.prank(manager);
         budget.sync();
     }
 

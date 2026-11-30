@@ -20,7 +20,8 @@ import {
     CONFIGURE_PERMISSION_ID,
     PAUSE_PERMISSION_ID,
     SET_SETTINGS_PERMISSION_ID,
-    CHECKPOINT_PERMISSION_ID
+    CHECKPOINT_PERMISSION_ID,
+    SYNC_PERMISSION_ID
 } from "../src/lib/constants.sol";
 import {Deploy} from "../script/Deploy.s.sol";
 import {Recipes} from "../script/Recipes.sol";
@@ -473,7 +474,9 @@ contract CapitalTreePluginSetupTest is Fixture {
         assertEq(dao.hasPermission(_plugin, guardian, PAUSE_PERMISSION_ID, ""), _expected, "pause plugin");
         assertEq(dao.hasPermission(_budget, manager, SET_SETTINGS_PERMISSION_ID, ""), _expected, "manage budget");
         assertEq(dao.hasPermission(_action, manager, SET_SETTINGS_PERMISSION_ID, ""), _expected, "manage action");
+        assertEq(dao.hasPermission(_budget, manager, SYNC_PERMISSION_ID, ""), _expected, "manager sync");
         assertEq(dao.hasPermission(_budget, address(dao), CHECKPOINT_PERMISSION_ID, ""), _expected, "dao checkpoint");
+        assertEq(dao.hasPermission(_budget, address(dao), SYNC_PERMISSION_ID, ""), _expected, "dao sync");
         assertEq(dao.hasPermission(_budget, _action, CHECKPOINT_PERMISSION_ID, ""), _expected, "action checkpoint");
     }
 }

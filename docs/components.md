@@ -23,7 +23,7 @@ available = min(baseAmount + rate × (now − baseTimestamp), lastSeenBalance, d
 ```
 
 The amount is capped at `lastSeenBalance`, the DAO balance seen at the last checkpoint or
-`sync()`, and a deposit doesn't move that until someone syncs. While the DAO is short, the amount
+`sync()`, and a deposit doesn't move that until the next sync. While the DAO is short, the amount
 stops growing instead of building up a backlog, and after a deposit and a `sync()` it resumes from
 where it stopped.
 
@@ -42,12 +42,15 @@ xychart-beta
 
 | Call                                                    | Who                          | Effect                                                                                                                                  |
 | ------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `sync()`                                                | anyone                       | Carries the current amount forward and records the DAO balance. Never raises the amount.                                                |
+| `sync()`                                                | `SYNC_PERMISSION_ID`         | Carries the current amount forward and records the DAO balance. Never raises the amount.                                                |
 | `writeCheckpoint()`                                     | `CHECKPOINT_PERMISSION_ID`   | Restarts from zero. The first call, in the install proposal, starts the stream. The plugin runs it through the DAO after every trigger. |
 | `setRate`, `setMaxBudget`                               | `SET_SETTINGS_PERMISSION_ID` | Sync first. A new rate keeps what accrued; a lower cap cuts it at once. `amountPerEpoch` ≤ `type(uint128).max`.                         |
 
-After a deposit the amount stays frozen until someone calls `sync()`: run a keeper, or add a
-`sync()` action wherever revenue enters the DAO.
+After a deposit the amount stays frozen until a holder of `SYNC_PERMISSION_ID` calls `sync()`. The
+DAO holds it, so a proposal that brings revenue in can end with a `sync()` action, and the recipes
+grant it to the manager. It isn't open to anyone: inside another flow's fill the DAO briefly holds
+the filler's payment, and a sync at that moment would record a balance the DAO never keeps. A DAO
+that runs no such flow can grant it to a keeper, or to anyone.
 
 ### Start
 
@@ -73,7 +76,7 @@ uncapped stream pays it at once. A sync when the funds come back doesn't undo it
 proposal that moves the stream's token out of the DAO must end with a `sync()` action.**
 
 The reverse is safe for the DAO: a sync while the balance is briefly low restarts the curve lower,
-which anyone can time to slow the stream but never to speed it up.
+which slows the stream but never speeds it up.
 
 ## BalanceBudget
 
