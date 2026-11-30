@@ -108,10 +108,11 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
     event CheckpointWritten(uint256 lastSeenBalance);
 
     /// @notice Emitted when the amount is carried forward and the DAO balance recorded
-    /// @param baseAmount The amount available at the time of the sync
+    /// @param availableAmount The amount available at the time of the sync. It is the new
+    ///        `baseAmount` only when `rebased` is true.
     /// @param lastSeenBalance The DAO balance seen by the sync
     /// @param rebased Whether the base amount and timestamp were rewritten
-    event Synced(uint256 baseAmount, uint256 lastSeenBalance, bool indexed rebased);
+    event Synced(uint256 availableAmount, uint256 lastSeenBalance, bool indexed rebased);
 
     /// @notice Thrown when the token is not a contract
     error InvalidToken();
