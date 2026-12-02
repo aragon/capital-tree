@@ -24,8 +24,9 @@ flowchart LR
 
 Examples: sell token A in a Dutch auction and burn 95% of the proceeds, paying 5% as a fee; buy a
 token back and donate it to a vault's holders; let accounts claim cumulative Merkle allocations,
-optionally swapped before they're paid; pay a payroll from a stream. Any ERC20 works; native ETH
-isn't supported.
+optionally swapped before they're paid; pay a payroll from a stream. It works with ERC20 tokens
+that revert on failure and accept an approval of zero (see
+[Tokens](docs/components.md#tokens)); native ETH isn't supported.
 
 Each component is documented in [`docs/components.md`](docs/components.md). To install a flow on a
 DAO, see [Install a flow](#install-a-flow).

@@ -7,6 +7,7 @@ covers how budgets, actions and splitters fit together.
 - **Action**: [`OpenFillAction`](#openfillaction)
 - **Leaves**: [`TransferAction`](#transferaction), [`TransferToBeneficiaryAction`](#transfertobeneficiaryaction), [`BurnAction`](#burnaction), [`KeepAction`](#keepaction), [`VaultDonateAction`](#vaultdonateaction)
 - **Splitter**: [`WeightSplitter`](#weightsplitter)
+- **All components**: [Tokens](#tokens)
 
 ## StreamBudget
 
@@ -131,6 +132,7 @@ finds the trade worth it first calls `trigger()` and fills it.
   passes on. Every node of the flow then waits for a fill, and changing the demand restarts the
   whole budget, not just the auction's share.
 - **Checks**: the DAO received at least `demandPerFill` of B, or the whole trigger reverts.
+- **Tokens**: the batch ends by approving zero of A to the filler, see [Tokens](#tokens).
 - **Settings**: `setDemandPerFill` (`SET_SETTINGS_PERMISSION_ID`) restarts the auction, so the action
   requires `CHECKPOINT_PERMISSION_ID` on its budget, which the setup grants. The stream's
   `setMaxBudget` moves the worst price: raising the cap lowers it.
@@ -233,6 +235,7 @@ without minting shares, so the vault's existing holders get the value; the DAO g
   the amount.
 - **Trust**: the vault is trusted, and only vaults that count a donation in their assets
   immediately are supported.
+- **Tokens**: the batch ends by approving zero of the asset to the vault, see [Tokens](#tokens).
 
 [`docs/avkat-buyback.md`](avkat-buyback.md) walks through a buyback that donates to avKAT.
 
@@ -250,3 +253,20 @@ non-zero, summing to 1,000,000.
   children fail `setFlow` (`InvalidSplitter`).
 - **Settings**: `setWeights` (`SET_SETTINGS_PERMISSION_ID`, which the recipes grant to the manager)
   keeps their number (`WeightCountChanged`): the children only change with `setFlow`.
+
+## Tokens
+
+The components are built for ERC20 tokens that revert when a call fails. Native ETH isn't
+supported.
+
+- **Approval of zero**: `OpenFillAction` and `VaultDonateAction` approve the spender for the
+  amount and approve zero when they finish. A token that rejects an approval of zero (BNB on
+  Ethereum) reverts every trigger of a flow that offers or donates it, until `setFlow` replaces
+  the node.
+- **Standing allowances**: an allowance the DAO already gave to the filler or the vault is
+  overwritten and left at zero. A token that rejects a change from one non-zero allowance to
+  another (USDT) reverts the trigger while that allowance stands, so the DAO clears it first.
+- **Approvals that return `false`**: not supported. The allowance could stay in place after the
+  node.
+- **Fee-on-transfer and rebasing tokens**: the transfer leaves fail their check by design (see
+  [`TransferAction`](#transferaction)).
