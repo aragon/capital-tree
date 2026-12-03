@@ -242,6 +242,9 @@ without minting shares, so the vault's existing holders get the value; the DAO g
 - **Trust**: the vault is trusted, and only vaults that count a donation in their assets
   immediately are supported.
 - **Tokens**: the batch ends by approving zero of the asset to the vault, see [Tokens](#tokens).
+- **Timing**: the whole input lands at once, when the trigger caller chooses. An account that
+  deposits just before and withdraws just after takes a share of the donation. Use a vault that
+  makes this unprofitable, for example one that releases donations over time.
 
 [`docs/avkat-buyback.md`](avkat-buyback.md) walks through a buyback that donates to avKAT.
 
