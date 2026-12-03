@@ -188,6 +188,11 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
         _writeCheckpoint();
     }
 
+    /// @inheritdoc ICheckpointedBudget
+    function started() external view virtual returns (bool) {
+        return _started();
+    }
+
     // Manager settings. Each one syncs first, so time already elapsed keeps the old values.
 
     /// @notice Updates the cap on the available amount (0 for no cap)

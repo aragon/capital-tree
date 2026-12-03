@@ -135,7 +135,7 @@ contract OpenFillAction is BaseAction {
 
     // Manager settings
 
-    /// @notice Updates how much must come back per fill, and restarts the budget from zero
+    /// @notice Updates how much must come back per fill, and restarts the budget from zero if it has started
     /// @dev Restarts the whole budget, not just this node's share of it. The action needs
     ///      CHECKPOINT_PERMISSION_ID on its budget.
     function setDemandPerFill(uint256 _demandPerFill) external virtual auth(SET_SETTINGS_PERMISSION_ID) {
@@ -158,9 +158,11 @@ contract OpenFillAction is BaseAction {
 
     // Internal
 
-    /// @dev The budget is an `ICheckpointedBudget`: OpenFill is built for a `StreamBudget`
+    /// @dev The budget is an `ICheckpointedBudget`: OpenFill is built for a `StreamBudget`.
+    ///      An unstarted budget has nothing to restart, and a checkpoint would start it.
     function _restartAuction() internal virtual {
-        ICheckpointedBudget(address(budget)).writeCheckpoint();
+        ICheckpointedBudget _budget = ICheckpointedBudget(address(budget));
+        if (_budget.started()) _budget.writeCheckpoint();
     }
 
     function _setDemandPerFill(uint256 _demandPerFill) internal virtual {

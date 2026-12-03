@@ -58,7 +58,9 @@ that runs no such flow can grant it to a keeper, or to anyone.
 Nothing accrues until the first checkpoint, so the stream doesn't grow while the installation is
 voted on. The install proposal starts it with `writeCheckpoint()` right after applying the
 installation. A proposal without that action installs a flow that pays nothing until a later
-checkpoint, never one with a backlog.
+checkpoint, never one with a backlog. Any holder of `CHECKPOINT_PERMISSION_ID` can write that
+checkpoint. An [`OpenFillAction`](#openfillaction) holds the permission but never starts the
+stream: changing its demand before the start leaves the stream unstarted.
 
 ### Pause
 
@@ -133,9 +135,9 @@ finds the trade worth it first calls `trigger()` and fills it.
   whole budget, not just the auction's share.
 - **Checks**: the DAO received at least `demandPerFill` of B, or the whole trigger reverts.
 - **Tokens**: the batch ends by approving zero of A to the filler, see [Tokens](#tokens).
-- **Settings**: `setDemandPerFill` (`SET_SETTINGS_PERMISSION_ID`) restarts the auction, so the action
-  requires `CHECKPOINT_PERMISSION_ID` on its budget, which the setup grants. The stream's
-  `setMaxBudget` moves the worst price: raising the cap lowers it.
+- **Settings**: `setDemandPerFill` (`SET_SETTINGS_PERMISSION_ID`) restarts a started auction, so
+  the action requires `CHECKPOINT_PERMISSION_ID` on its budget, which the setup grants. The
+  stream's `setMaxBudget` moves the worst price: raising the cap lowers it.
 
 ```mermaid
 sequenceDiagram

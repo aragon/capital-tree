@@ -6,6 +6,7 @@ import {DaoUnauthorized} from "@aragon/osx-commons-contracts/src/permission/auth
 import {ProxyLib} from "@aragon/osx-commons-contracts/src/utils/deployment/ProxyLib.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {StreamBudget} from "../src/budgets/StreamBudget.sol";
+import {OpenFillAction} from "../src/actions/OpenFillAction.sol";
 import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID, SYNC_PERMISSION_ID} from "../src/lib/constants.sol";
 import {Fixture} from "./helpers/Fixture.sol";
 
@@ -235,6 +236,35 @@ contract StreamBudgetTest is Fixture {
 
         vm.warp(block.timestamp + EPOCH);
         assertEq(_available(_budget), 2 * RATE, "then grows at the rate set before the start");
+    }
+
+    /// A demand change restarts the stream with a checkpoint, which must not start one the DAO left unstarted
+    function test_ADemandChangeDoesNotStartTheStream() public {
+        StreamBudget _budget = StreamBudget(
+            ProxyLib.deployMinimalProxy(
+                address(new StreamBudget()),
+                abi.encodeCall(StreamBudget.initialize, (dao, _noDeps(), abi.encode(tokenA, RATE, 0, EPOCH)))
+            )
+        );
+        dao.grant(address(_budget), address(dao), CHECKPOINT_PERMISSION_ID);
+        OpenFillAction _action = _deployAction(_budget);
+
+        vm.prank(manager);
+        _action.setDemandPerFill(DEMAND + 1);
+        assertEq(_action.demandPerFill(), DEMAND + 1, "the demand still changes");
+        assertFalse(_budget.started(), "a demand change must not start the stream");
+        vm.warp(block.timestamp + EPOCH);
+        assertEq(_available(_budget), 0);
+
+        vm.prank(address(dao));
+        _budget.writeCheckpoint();
+        assertTrue(_budget.started());
+        vm.warp(block.timestamp + EPOCH);
+        assertEq(_available(_budget), RATE, "a checkpoint holder starts it");
+
+        vm.prank(manager);
+        _action.setDemandPerFill(DEMAND);
+        assertEq(_available(_budget), 0, "once started, a demand change restarts it");
     }
 
     function test_RevertWhen_TokenHasNoCode() public {

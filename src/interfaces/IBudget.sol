@@ -30,4 +30,7 @@ interface IBudget {
 interface ICheckpointedBudget is IBudget {
     /// @notice Restarts the available amount from zero
     function writeCheckpoint() external;
+
+    /// @notice Whether the budget has started: before its first checkpoint, nothing accrues
+    function started() external view returns (bool);
 }
