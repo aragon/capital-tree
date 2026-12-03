@@ -16,7 +16,8 @@ contract GenericFillSolver is IFiller {
 
     /// @notice Thrown when a call in the `fillOffer` batch reverts
     error CallFailed(uint256 idx);
-    /// @notice Thrown when the caller is neither `authorized` (`trigger`, `sweep`) nor the plugin's DAO (`fillOffer`)
+    /// @notice Thrown when the caller is neither `authorized` (`trigger`, `sweep`) nor the plugin's DAO
+    ///         inside this solver's `trigger` (`fillOffer`)
     error Unauthorized();
     /// @notice Thrown when `authorized` is address(0)
     error InvalidAuthorized();
@@ -24,11 +25,15 @@ contract GenericFillSolver is IFiller {
     /// @notice Restricts the caller of trigger and sweep functions.
     address public immutable authorized;
 
-    /// @notice The plugin this solver triggers. Only its DAO can call `fillOffer`.
+    /// @notice The plugin this solver triggers. Only its DAO can call `fillOffer`, and only inside `trigger`.
     CapitalTreePlugin public immutable plugin;
 
     /// @notice The plugin's DAO, read once: a plugin's DAO never changes
     address public immutable dao;
+
+    /// @dev Set while `trigger` runs: the DAO executes for every holder of its execute permission,
+    ///      so `fillOffer` only runs a batch the operator passed
+    bool private transient _filling;
 
     constructor(address _authorized, CapitalTreePlugin _plugin) {
         if (_authorized == address(0)) revert InvalidAuthorized();
@@ -46,7 +51,9 @@ contract GenericFillSolver is IFiller {
     ///        the batch `fillOffer` runs.
     function trigger(bytes[] calldata data) external {
         _checkAuth(msg.sender);
+        _filling = true;
         plugin.trigger("", data);
+        _filling = false;
     }
 
     /// @notice Sends the entire ERC20 balance to recipient.
@@ -61,7 +68,7 @@ contract GenericFillSolver is IFiller {
     /// @inheritdoc IFiller
     /// @dev Runs the batch in `data` (`abi.encode(Action[])`). An ERC20 executor: its calls carry no ether.
     function fillOffer(IERC20, uint256, IERC20, uint256, bytes calldata data) external override {
-        if (msg.sender != dao) revert Unauthorized();
+        if (!_filling || msg.sender != dao) revert Unauthorized();
         Action[] memory calls = abi.decode(data, (Action[]));
         for (uint256 i; i < calls.length; ++i) {
             (bool ok,) = calls[i].to.call(calls[i].data);

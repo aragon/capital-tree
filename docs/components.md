@@ -173,9 +173,10 @@ is a minimal filler, deployed per plugin. Its `authorized` operator calls `trigg
 which triggers the plugin with empty budget data. When the DAO calls `fillOffer`, the solver runs
 the batch of calls encoded as `Action[]` in its node data: typically pull the offered A from the
 DAO, swap it for B through a router, send `demandPerFill` of B to the DAO, and `sweep` what's left
-to the operator. Only the DAO can call `fillOffer`, and only the operator (or the solver itself,
-inside a batch) can call `sweep`. It checks nothing else, and it sends no ether with its calls; a
-solver that wants more guarantees implements its own.
+to the operator. Only the DAO can call `fillOffer`, and only while the solver's own `trigger`
+runs, so nothing else the DAO executes can make it run a batch. Only the operator (or the solver
+itself, inside a batch) can call `sweep`. It checks nothing else, and it sends no ether with its
+calls; a solver that wants more guarantees implements its own.
 
 `test/solvers/OpenFillLocal.t.sol` runs it offline against a local router
 (`script/open-fill/DeployLocal.s.sol`). `just fork-tests` runs `test/solvers/OpenFillFork.t.sol`

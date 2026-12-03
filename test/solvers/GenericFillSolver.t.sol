@@ -9,16 +9,31 @@ import {CapitalTreePlugin} from "../../src/CapitalTreePlugin.sol";
 import {StreamBudget} from "../../src/budgets/StreamBudget.sol";
 import {OpenFillAction} from "../../src/actions/OpenFillAction.sol";
 import {GenericFillSolver} from "../../src/solvers/GenericFillSolver.sol";
+import {IFiller} from "../../src/interfaces/IFiller.sol";
 import {Node} from "../../src/lib/types.sol";
 import {TRIGGER_PERMISSION_ID} from "../../src/lib/constants.sol";
 import {Fixture} from "../helpers/Fixture.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
+
+/// @dev Stands in for a plugin and its DAO: its trigger calls the solver back with the first entry,
+///      so a test sees the callback's own revert instead of the DAO's `ActionFailed`
+contract CallbackOnlyPlugin {
+    function dao() external view returns (address) {
+        return address(this);
+    }
+
+    function trigger(bytes calldata, bytes[] calldata data) external {
+        IFiller(msg.sender).fillOffer(IERC20(address(0)), 0, IERC20(address(0)), 0, data[0]);
+    }
+}
 
 contract GenericFillSolverTest is Fixture {
     StreamBudget internal budget;
     OpenFillAction internal action;
     CapitalTreePlugin internal plugin;
     GenericFillSolver internal solver;
+    /// @dev A solver whose trigger runs the batch and nothing else
+    GenericFillSolver internal bare;
 
     function setUp() public override {
         super.setUp();
@@ -27,6 +42,8 @@ contract GenericFillSolverTest is Fixture {
         plugin = _deployPlugin(budget, _chain(action, keep));
         solver = new GenericFillSolver(address(this), plugin);
         tokenB.mint(address(solver), DEMAND);
+        bare = new GenericFillSolver(address(this), CapitalTreePlugin(address(new CallbackOnlyPlugin())));
+        tokenB.mint(address(bare), DEMAND);
         vm.warp(block.timestamp + EPOCH);
     }
 
@@ -166,15 +183,12 @@ contract GenericFillSolverTest is Fixture {
 
     function test_RevertWhen_DaoCallbackDataIsEmpty() public {
         vm.expectRevert();
-        vm.prank(address(dao));
-        solver.fillOffer(tokenA, RATE, tokenB, DEMAND, "");
+        bare.trigger(new bytes[](1));
     }
 
     function test_DaoCallbackAcceptsEncodedEmptyBatchAsNoOp() public {
-        bytes memory data = abi.encode(new Action[](0));
-        vm.prank(address(dao));
-        solver.fillOffer(tokenA, RATE, tokenB, DEMAND, data);
-        _assertUnfilled(budget.baseTimestamp());
+        bare.trigger(_bareData(new Action[](0)));
+        assertEq(tokenB.balanceOf(address(bare)), DEMAND);
     }
 
     function test_RevertWhen_EncodedEmptyBatchDoesNotPayDao() public {
@@ -244,17 +258,15 @@ contract GenericFillSolverTest is Fixture {
 
     function testFuzz_BatchIgnoresActionValueEvenWithForcedBalance(uint128 value, uint256 amount) public {
         amount = bound(amount, 1, DEMAND);
-        vm.deal(address(solver), value);
+        vm.deal(address(bare), value);
         Action[] memory calls = new Action[](2);
         calls[0] = Action(address(tokenB), 0, abi.encodeCall(IERC20.transfer, (alice, amount)));
         calls[1] = Action(bob, value, "");
-        bytes memory data = abi.encode(calls);
-        vm.prank(address(dao));
-        solver.fillOffer(tokenA, 0, tokenB, 0, data);
-        assertEq(address(solver).balance, value);
+        bare.trigger(_bareData(calls));
+        assertEq(address(bare).balance, value);
         assertEq(bob.balance, 0);
         assertEq(tokenB.balanceOf(alice), amount);
-        assertEq(tokenB.balanceOf(address(solver)), DEMAND - amount);
+        assertEq(tokenB.balanceOf(address(bare)), DEMAND - amount);
     }
 
     function testFuzz_RevertWhen_PlainEthTransfer(uint128 value) public {
@@ -263,6 +275,25 @@ contract GenericFillSolverTest is Fixture {
         (bool ok,) = address(solver).call{value: value}("");
         assertFalse(ok);
         assertEq(address(solver).balance, 0);
+    }
+
+    /// Any DAO executor could otherwise make the solver sweep what it holds between fills
+    function test_RevertWhen_TheDaoCallsBackOutsideATrigger() public {
+        Action[] memory calls = new Action[](1);
+        calls[0] = Action(address(solver), 0, abi.encodeCall(solver.sweep, (tokenB, address(dao))));
+        bytes memory data = abi.encode(calls);
+
+        vm.expectRevert(GenericFillSolver.Unauthorized.selector);
+        vm.prank(address(dao));
+        solver.fillOffer(tokenA, RATE, tokenB, DEMAND, data);
+
+        // A fill doesn't leave the callback open
+        tokenB.mint(address(solver), DEMAND);
+        solver.trigger(_data(_calls(RATE, DEMAND, address(dao))));
+        vm.expectRevert(GenericFillSolver.Unauthorized.selector);
+        vm.prank(address(dao));
+        solver.fillOffer(tokenA, RATE, tokenB, DEMAND, data);
+        assertEq(tokenB.balanceOf(address(solver)), DEMAND);
     }
 
     function test_RevertWhen_DirectCallbackIsNotFromDao() public {
@@ -288,14 +319,13 @@ contract GenericFillSolverTest is Fixture {
             calls[i] = Action(address(tokenB), 0, abi.encodeCall(IERC20.transfer, (alice, 1)));
         }
         calls[prefix] = Action(address(tokenB), 0, abi.encodeCall(IERC20.transfer, (alice, DEMAND)));
-        bytes memory data = abi.encode(calls);
+        bytes[] memory data = _bareData(calls);
 
         vm.expectRevert(abi.encodeWithSelector(GenericFillSolver.CallFailed.selector, uint256(prefix)));
-        vm.prank(address(dao));
-        solver.fillOffer(tokenA, 0, tokenB, 0, data);
+        bare.trigger(data);
 
         assertEq(tokenB.balanceOf(alice), 0);
-        assertEq(tokenB.balanceOf(address(solver)), DEMAND);
+        assertEq(tokenB.balanceOf(address(bare)), DEMAND);
     }
 
     function testFuzz_RevertWhen_UnauthorizedTrigger(address caller) public {
@@ -398,6 +428,11 @@ contract GenericFillSolverTest is Fixture {
 
     function _data(Action[] memory calls) internal view returns (bytes[] memory data) {
         data = new bytes[](plugin.nodes().length);
+        data[0] = abi.encode(calls);
+    }
+
+    function _bareData(Action[] memory calls) internal pure returns (bytes[] memory data) {
+        data = new bytes[](1);
         data[0] = abi.encode(calls);
     }
 
