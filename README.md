@@ -299,6 +299,10 @@ interface ISplitter {
 
 ## Installation
 
+The DAO must run Aragon OSx v1.4.0 or later. The plugin's balance checks rely on the reentrancy
+guard in the DAO's `execute` (since v1.3.0), and the recipes grant `TRIGGER` to anyone, which older
+DAOs reject (before v1.4.0). Nothing in the contracts checks the DAO's version.
+
 A recipe declares one budget and a tree. Each node declares its own action and splitter (registry
 ID and ABI-encoded settings, as its metadata file lists them) and its children, by node index. Each
 declaration deploys a fresh clone: identical declarations never share state. ID zero means no action
