@@ -138,6 +138,9 @@ finds the trade worth it first calls `trigger()` and fills it.
 - **Settings**: `setDemandPerFill` (`SET_SETTINGS_PERMISSION_ID`) restarts a started auction, so
   the action requires `CHECKPOINT_PERMISSION_ID` on its budget, which the setup grants. The
   stream's `setMaxBudget` moves the worst price: raising the cap lowers it.
+- **Leaving a flow**: `setFlow` doesn't revoke that permission. A proposal that drops the action
+  and keeps its stream should revoke it, or a demand change on the dropped action still restarts
+  the stream.
 
 ```mermaid
 sequenceDiagram

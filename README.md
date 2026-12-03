@@ -216,6 +216,11 @@ When the flow is set (`initialize` or `setFlow`, DAO only):
 6. The root can't be marked `skipWhenEmpty`: a trigger with nothing to do reverts.
 7. Only a node with an action and children can be marked `forwardSurplus` (`InvalidForwardSurplus`).
 
+`setFlow` replaces the budget and the nodes and leaves permissions as they are. An OpenFill dropped
+from the flow keeps `CHECKPOINT_PERMISSION_ID` on its stream, so whoever can change its demand can
+still restart that stream. A proposal that drops an OpenFill and keeps its stream should revoke
+that permission in the same proposal.
+
 Gas and the EVM's call stack bound a flow instead, and `setFlow` checks neither: a flow past them
 saves, then every trigger reverts. Measured on a first payout:
 
