@@ -14,7 +14,8 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID, SYNC_PERMISSION_ID
 /// @title StreamBudget
 /// @notice A streaming pot whose available amount only grows while the DAO can fund it. Built
 ///         for Dutch auctions (`OpenFillAction`), where the offered amount must rise continuously
-///         and not jump when funds arrive.
+///         and not jump when funds arrive. The one exception is an outflow nothing recorded (see
+///         **Outflows by another path**).
 /// @dev **Why not a plain stream.** `min(rate x elapsed, balance)` caps the amount by the balance
 ///      but does not stop the clock, so while the DAO is short the elapsed time keeps accruing out
 ///      of sight. When funds arrive, the cap lifts and the amount jumps to the whole backlog, which
@@ -51,9 +52,10 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID, SYNC_PERMISSION_ID
 ///      calls `writeCheckpoint()` in the same proposal (it holds CHECKPOINT, and can grant itself PAUSE).
 ///
 ///      **Liveness.** After a deposit the amount stays frozen until a holder of
-///      `SYNC_PERMISSION_ID` calls `sync()`. That is safe (the amount never rises) but stalls the
-///      stream, so the manager should sync after revenue arrives, or the proposal that brings it
-///      in should end with a `sync()` action.
+///      `SYNC_PERMISSION_ID` calls `sync()`, unless an outflow went unrecorded (see **Outflows by
+///      another path**). That is safe (the amount never rises) but stalls the stream, so the
+///      manager should sync after revenue arrives, or the proposal that brings it in should end
+///      with a `sync()` action.
 ///
 ///      **Outflows by another path.** Only a sync or a checkpoint records a fall in the DAO
 ///      balance. If the token leaves the DAO by another path (another proposal or flow)
@@ -193,7 +195,7 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
         return _started();
     }
 
-    // Manager settings. Each one syncs first, so time already elapsed keeps the old values.
+    // Manager settings. Each one syncs first: a new rate keeps what accrued, a lower cap cuts it at once.
 
     /// @notice Updates the cap on the available amount (0 for no cap)
     /// @dev Does not force a rebase; syncing still rebases when a cap hides growth

@@ -4,11 +4,12 @@
 
 Aragon OSx plugin that runs one treasury flow per install: a **budget** feeding a **tree of
 actions**. Every node passes its output to its children, split by a splitter (fixed weights or
-custom shares) when there are several, and every branch ends in a leaf that consumes what it
-receives (transfer, burn, keep, donate). Each node runs its DAO actions in its own `dao.execute`
-(a node with none, such as a keep, makes no DAO call), followed by balance checks on its input and
-output tokens: of its input token, a node can spend at most what the budget released or what its
-parent really produced. The plugin checks no other token.
+custom shares) when there are several, and every branch ends in a leaf that outputs nothing and
+spends at most what it receives (transfer, burn, donate; a keep spends none). Each node runs its
+DAO actions in its own `dao.execute` (a node with none, such as a keep, makes no DAO call),
+followed by balance checks on its input and output tokens: of its input token, a node can spend
+at most what the budget released or what its parent really produced. The plugin checks no other
+token.
 
 ```mermaid
 flowchart LR
@@ -121,7 +122,7 @@ flowchart LR
 | **Node** | One step of the tree: an action, its children, the splitter that divides its output among them, whether it may be skipped when it receives nothing, and whether its children get everything that arrived instead of the declared output (`forwardSurplus`). Node 0 is the root and receives the budget. |
 | **Action** | A contract that plans what a node does. It never moves funds itself: it returns DAO actions, which the plugin executes through the DAO. |
 | **Branch** | A node without an action and with 2+ children. It splits its input among them unchanged. |
-| **Leaf** | A node without children. Its action consumes its whole input and outputs nothing. |
+| **Leaf** | A node without children. Its action outputs nothing and spends at most its input. |
 | **Splitter** | A contract that divides a branch's output among its children when the flow runs: fixed weights (`WeightSplitter`) or shares computed at run time. It only returns amounts: the children stay nodes of the tree. |
 
 Amounts move down the tree as one struct:
@@ -268,7 +269,7 @@ action's safety checks can't be skipped. The hooks run in the order of the table
 
 Actions extend `BaseAction`, which defaults to no budget and empty preconditions and
 postconditions, so an action only writes `build` and the hooks it uses. Leaves extend `LeafAction`:
-they spend their whole input and output nothing.
+they output nothing and spend at most their input.
 
 ### Splitters
 
