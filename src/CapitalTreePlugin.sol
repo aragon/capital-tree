@@ -21,14 +21,20 @@ import {TRIGGER_PERMISSION_ID, CONFIGURE_PERMISSION_ID, PAUSE_PERMISSION_ID} fro
 ///         once; every node passes its output to its children (split by a splitter when there are
 ///         several); leaves consume what they receive (transfer, burn, keep). The budget commits
 ///         once, after the whole tree ran.
-/// @dev Every node that receives something must succeed: every node takes exactly its input, and
-///      leaves output nothing. Anything else reverts the whole trigger. A node that receives nothing reverts it too, unless it's marked
-///      `skipWhenEmpty`: then neither it nor anything below it runs.
-///      Each node with an action is built (view) right after its parent ran and executes in its
-///      own `dao.execute`, followed by the action's postconditions (such as recipient checks) and
-///      balance checks: the DAO spent no more than the node's input and received at least its
-///      declared output. The children get that declared output, or
+/// @dev Every node that receives something must succeed: every node spends at most its input, and
+///      leaves output nothing. Anything else reverts the whole trigger. A node that receives
+///      nothing reverts it too, unless it's marked `skipWhenEmpty`: then neither it nor anything
+///      below it runs.
+///      Nodes run depth first. Each node with an action is built (view) just before it executes,
+///      so after its parent and its earlier siblings' whole subtrees ran: it reads the state their
+///      external calls left. Its input was fixed before that, when its parent's output was split.
+///      It executes in its own `dao.execute` (no DAO call when it builds no DAO actions, as
+///      `KeepAction`), followed by the action's postconditions (such as
+///      recipient checks) and balance checks: the DAO spent no more than the node's input and
+///      received at least its declared output. The children get that declared output, or
 ///      everything that arrived when the node is marked `forwardSurplus`.
+///      The balance checks rely on the DAO rejecting a nested `execute`: it must run OSx v1.3.0
+///      or later.
 contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGuardUpgradeable {
     /// @notice What the flow may spend; read at the start, committed at the end
     IBudget public budget;
@@ -159,8 +165,10 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
     }
 
     /// @notice Stops the flow until `unpause`. Called by the guardian.
+    /// @dev Does nothing when already paused, so a proposal's `pause` doesn't revert after the
+    ///      guardian's. The same goes for `unpause`.
     function pause() external auth(PAUSE_PERMISSION_ID) {
-        _pause();
+        if (!paused()) _pause();
     }
 
     /// @notice Resumes the flow. Called by the guardian.
@@ -168,7 +176,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
     ///      once, up to its caps. To resume from zero, the DAO unpauses and calls the stream's
     ///      `writeCheckpoint()` in the same proposal (it holds CHECKPOINT, and can grant itself PAUSE).
     function unpause() external auth(PAUSE_PERMISSION_ID) {
-        _unpause();
+        if (paused()) _unpause();
     }
 
     // Running the tree
@@ -181,7 +189,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
             if (_node.skipWhenEmpty) return;
             revert EmptyInput(_index);
         }
-        
+
         Asset memory _output;
         if (address(_node.action) == address(0)) {
             // If node has no action, the input becomes an output. Both point to the same memory;
@@ -255,7 +263,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
 
         _actionSnapshot = _action.preconditions(msg.sender, _data, _input, _output);
     }
-    
+
     /// @dev Runs `_daoActions` in one `dao.execute`. The execution ID and the errors share
     ///      `_executionIndex`: i for node i, nodes.length for the budget's commit. The ID packs the
     ///      plugin's address (20 bytes) and the nonce (8), the same for the whole trigger, then that
@@ -289,7 +297,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
     {
         address _dao = address(dao());
         _inBalance = _input.token.balanceOf(_dao);
-        if (_output.token != _input.token && (_output.amount != 0 || _forwardSurplus)) {
+        if (address(_output.token) != address(_input.token) && (_output.amount != 0 || _forwardSurplus)) {
             _outBalance = _output.token.balanceOf(_dao);
         }
     }
@@ -307,7 +315,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
         uint256 _outBefore
     ) internal view returns (uint256 _arrived) {
         (uint256 _inAfter, uint256 _outAfter) = _readBalances(_input, _output, _forwardSurplus);
-        if (_output.token == _input.token) {
+        if (address(_output.token) == address(_input.token)) {
             // Floor `before + output - input`, subtracting first so two balances are never added
             if (_output.amount <= _input.amount) {
                 _checkMinBalance(_index, _input.token, _inAfter, _inBefore, _input.amount - _output.amount);
@@ -344,6 +352,7 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
 
     /// @dev Whatever the nodes did, the DAO lost at most `_maxSpend` of the budget's token since
     ///      `_before`. Each node is checked on its own; this catches anything that slips between them.
+    ///      It runs before the budget commits, so the commit's DAO actions are not covered.
     function _checkBudgetSpend(IERC20 _token, uint256 _maxSpend, uint256 _before) internal view {
         uint256 _after = _token.balanceOf(address(dao()));
         if (_before > _maxSpend && _after < _before - _maxSpend) {
@@ -422,7 +431,9 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
         } else {
             _checkOwnDao(address(_node.action));
             IBudget _boundBudget = _node.action.budget();
-            if (address(_boundBudget) != address(0) && _boundBudget != _budget) revert BudgetMismatch(_index);
+            if (address(_boundBudget) != address(0) && address(_boundBudget) != address(_budget)) {
+                revert BudgetMismatch(_index);
+            }
         }
         // Only an action can receive more than it declared, and only children can be given it
         if (_node.forwardSurplus && (address(_node.action) == address(0) || _childCount == 0)) {
@@ -449,6 +460,8 @@ contract CapitalTreePlugin is PluginCloneable, PausableUpgradeable, ReentrancyGu
     /// @dev Rejects a component whose `dao()` isn't this plugin's DAO: implementations (bound to no
     ///      DAO) and other DAOs' components. It doesn't check that the component is a registered clone.
     function _checkOwnDao(address _component) internal view {
-        if (DaoAuthorizableUpgradeable(_component).dao() != dao()) revert ForeignComponent(_component);
+        if (address(DaoAuthorizableUpgradeable(_component).dao()) != address(dao())) {
+            revert ForeignComponent(_component);
+        }
     }
 }

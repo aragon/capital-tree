@@ -7,21 +7,24 @@ covers how budgets, actions and splitters fit together.
 - **Action**: [`OpenFillAction`](#openfillaction)
 - **Leaves**: [`TransferAction`](#transferaction), [`TransferToBeneficiaryAction`](#transfertobeneficiaryaction), [`BurnAction`](#burnaction), [`KeepAction`](#keepaction), [`VaultDonateAction`](#vaultdonateaction)
 - **Splitter**: [`WeightSplitter`](#weightsplitter)
+- **All components**: [Tokens](#tokens)
 
 ## StreamBudget
 
 Budget · [`src/budgets/StreamBudget.sol`](../src/budgets/StreamBudget.sol) · settings in
 [`metadata/components/StreamBudget.json`](../metadata/components/StreamBudget.json)
 
-A stream that never jumps, built for Dutch auctions where a jump in the offer would be taken by
-a filler in the same block. It pays from the DAO's own balance; its commit restarts it from zero.
+A stream that doesn't jump when the DAO is funded, built for Dutch auctions where a jump in the
+offer would be taken by a filler in the same block. The one exception is an
+[outflow nothing recorded](#outflows-by-another-path). It pays from the DAO's own balance; its
+commit restarts it from zero.
 
 ```
 available = min(baseAmount + rate × (now − baseTimestamp), lastSeenBalance, daoBalance, maxBudget)
 ```
 
 The amount is capped at `lastSeenBalance`, the DAO balance seen at the last checkpoint or
-`sync()`, and a deposit doesn't move that until someone syncs. While the DAO is short, the amount
+`sync()`, and a deposit doesn't move that until the next sync. While the DAO is short, the amount
 stops growing instead of building up a backlog, and after a deposit and a `sync()` it resumes from
 where it stopped.
 
@@ -40,19 +43,24 @@ xychart-beta
 
 | Call                                                    | Who                          | Effect                                                                                                                                  |
 | ------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `sync()`                                                | anyone                       | Carries the current amount forward and records the DAO balance. Never raises the amount.                                                |
+| `sync()`                                                | `SYNC_PERMISSION_ID`         | Carries the current amount forward and records the DAO balance. Never raises the amount.                                                |
 | `writeCheckpoint()`                                     | `CHECKPOINT_PERMISSION_ID`   | Restarts from zero. The first call, in the install proposal, starts the stream. The plugin runs it through the DAO after every trigger. |
-| `setAmountPerEpoch`, `setMaxBudget`, `setEpochInterval` | `SET_SETTINGS_PERMISSION_ID` | Sync first, so time already elapsed keeps the old values. `amountPerEpoch` is at most `type(uint128).max`.                              |
+| `setRate`, `setMaxBudget`                               | `SET_SETTINGS_PERMISSION_ID` | Sync first. A new rate keeps what accrued; a lower cap cuts it at once. `amountPerEpoch` ≤ `type(uint128).max`.                         |
 
-After a deposit the amount stays frozen until someone calls `sync()`: run a keeper, or add a
-`sync()` action wherever revenue enters the DAO.
+After a deposit the amount stays frozen until a holder of `SYNC_PERMISSION_ID` calls `sync()`. The
+DAO holds it, so a proposal that brings revenue in can end with a `sync()` action, and the recipes
+grant it to the manager. It isn't open to anyone: inside another flow's fill the DAO briefly holds
+the filler's payment, and a sync at that moment would record a balance the DAO never keeps. A DAO
+that runs no such flow can grant it to a keeper, or to anyone.
 
 ### Start
 
 Nothing accrues until the first checkpoint, so the stream doesn't grow while the installation is
 voted on. The install proposal starts it with `writeCheckpoint()` right after applying the
 installation. A proposal without that action installs a flow that pays nothing until a later
-checkpoint, never one with a backlog.
+checkpoint, never one with a backlog. Any holder of `CHECKPOINT_PERMISSION_ID` can write that
+checkpoint. An [`OpenFillAction`](#openfillaction) holds the permission but never starts the
+stream: changing its demand before the start leaves the stream unstarted.
 
 ### Pause
 
@@ -63,15 +71,15 @@ and can grant itself PAUSE).
 
 ### Outflows by another path
 
-Only a `sync()` records a fall in the DAO balance. If another proposal or flow moves the token out
-and no sync follows, the curve keeps growing behind the live balance, and when funds come back the
-amount jumps to what accrued meanwhile, bounded by the balance seen at the last sync and by the
-cap. In an auction, a filler takes that jump at the worst price; an uncapped stream pays it at
-once. A sync when the funds come back doesn't undo it, so **every proposal that moves the stream's
-token out of the DAO must end with a `sync()` action.**
+Only a `sync()` or a checkpoint records a fall in the DAO balance. If another proposal or flow moves
+the token out and neither follows, the curve keeps growing behind the live balance, and when funds
+come back the amount jumps to what accrued meanwhile, bounded by the balance seen at the last
+checkpoint or sync and by the cap. In an auction, a filler takes that jump at the worst price; an
+uncapped stream pays it at once. A sync when the funds come back doesn't undo it, so **every
+proposal that moves the stream's token out of the DAO must end with a `sync()` action.**
 
 The reverse is safe for the DAO: a sync while the balance is briefly low restarts the curve lower,
-which anyone can time to slow the stream but never to speed it up.
+which slows the stream but never speeds it up.
 
 ## BalanceBudget
 
@@ -126,9 +134,13 @@ finds the trade worth it first calls `trigger()` and fills it.
   passes on. Every node of the flow then waits for a fill, and changing the demand restarts the
   whole budget, not just the auction's share.
 - **Checks**: the DAO received at least `demandPerFill` of B, or the whole trigger reverts.
-- **Settings**: `setDemandPerFill` (`SET_SETTINGS_PERMISSION_ID`) restarts the auction, so the action
-  requires `CHECKPOINT_PERMISSION_ID` on its budget, which the setup grants. The stream's
-  `setMaxBudget` moves the worst price: raising the cap lowers it.
+- **Tokens**: the batch ends by approving zero of A to the filler, see [Tokens](#tokens).
+- **Settings**: `setDemandPerFill` (`SET_SETTINGS_PERMISSION_ID`) restarts a started auction, so
+  the action requires `CHECKPOINT_PERMISSION_ID` on its budget, which the setup grants. The
+  stream's `setMaxBudget` moves the worst price: raising the cap lowers it.
+- **Leaving a flow**: `setFlow` doesn't revoke that permission. A proposal that drops the action
+  and keeps its stream should revoke it, or a demand change on the dropped action still restarts
+  the stream.
 
 ```mermaid
 sequenceDiagram
@@ -164,9 +176,10 @@ is a minimal filler, deployed per plugin. Its `authorized` operator calls `trigg
 which triggers the plugin with empty budget data. When the DAO calls `fillOffer`, the solver runs
 the batch of calls encoded as `Action[]` in its node data: typically pull the offered A from the
 DAO, swap it for B through a router, send `demandPerFill` of B to the DAO, and `sweep` what's left
-to the operator. Only the DAO can call `fillOffer`, and only the operator (or the solver itself,
-inside a batch) can call `sweep`. It checks nothing else, and it sends no ether with its calls; a
-solver that wants more guarantees implements its own.
+to the operator. Only the DAO can call `fillOffer`, and only while the solver's own `trigger`
+runs, so nothing else the DAO executes can make it run a batch. Only the operator (or the solver
+itself, inside a batch) can call `sweep`. It checks nothing else, and it sends no ether with its
+calls; a solver that wants more guarantees implements its own.
 
 `test/solvers/OpenFillLocal.t.sol` runs it offline against a local router
 (`script/open-fill/DeployLocal.s.sol`). `just fork-tests` runs `test/solvers/OpenFillFork.t.sol`
@@ -228,6 +241,10 @@ without minting shares, so the vault's existing holders get the value; the DAO g
   the amount.
 - **Trust**: the vault is trusted, and only vaults that count a donation in their assets
   immediately are supported.
+- **Tokens**: the batch ends by approving zero of the asset to the vault, see [Tokens](#tokens).
+- **Timing**: the whole input lands at once, when the trigger caller chooses. An account that
+  deposits just before and withdraws just after takes a share of the donation. Use a vault that
+  makes this unprofitable, for example one that releases donations over time.
 
 [`docs/avkat-buyback.md`](avkat-buyback.md) walks through a buyback that donates to avKAT.
 
@@ -245,3 +262,20 @@ non-zero, summing to 1,000,000.
   children fail `setFlow` (`InvalidSplitter`).
 - **Settings**: `setWeights` (`SET_SETTINGS_PERMISSION_ID`, which the recipes grant to the manager)
   keeps their number (`WeightCountChanged`): the children only change with `setFlow`.
+
+## Tokens
+
+The components are built for ERC20 tokens that revert when a call fails. Native ETH isn't
+supported.
+
+- **Approval of zero**: `OpenFillAction` and `VaultDonateAction` approve the spender for the
+  amount and approve zero when they finish. A token that rejects an approval of zero (BNB on
+  Ethereum) reverts every trigger of a flow that offers or donates it, until `setFlow` replaces
+  the node.
+- **Standing allowances**: an allowance the DAO already gave to the filler or the vault is
+  overwritten and left at zero. A token that rejects a change from one non-zero allowance to
+  another (USDT) reverts the trigger while that allowance stands, so the DAO clears it first.
+- **Approvals that return `false`**: not supported. The allowance could stay in place after the
+  node.
+- **Fee-on-transfer and rebasing tokens**: the transfer leaves fail their check by design (see
+  [`TransferAction`](#transferaction)).

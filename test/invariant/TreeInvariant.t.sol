@@ -50,12 +50,14 @@ contract Handler is Test {
     }
 
     function sync() external {
+        vm.prank(manager);
         budget.sync();
     }
 
-    function setAmountPerEpoch(uint256 _rate) external {
+    function setRate(uint256 _rate) external {
+        uint256 _interval = budget.epochInterval();
         vm.prank(manager);
-        budget.setAmountPerEpoch(bound(_rate, 0, 1_000 ether));
+        budget.setRate(bound(_rate, 0, 1_000 ether), _interval);
     }
 
     function setMaxBudget(uint256 _max) external {

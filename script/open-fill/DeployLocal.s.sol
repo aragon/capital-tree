@@ -36,6 +36,7 @@ contract DeployLocal is DeployFlow {
         router = new LocalRouter();
         sell.mint(address(d.dao), 100 ether);
         buy.mint(address(router), 5 ether);
+        vm.prank(address(d.dao));
         d.budget.sync();
         vm.warp(block.timestamp + EPOCH);
         console2.log("DAO", address(d.dao));

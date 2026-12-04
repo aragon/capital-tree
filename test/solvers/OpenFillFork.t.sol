@@ -53,6 +53,7 @@ contract GenericOpenFillForkTest is Test {
         vm.warp(forkTimestamp - deployment.EPOCH());
         d = deployment.run(CALLER);
         deal(address(WETH), address(d.dao), AMOUNT);
+        vm.prank(address(d.dao));
         d.budget.sync();
         vm.warp(forkTimestamp);
         quotes = new OpenFillQuotes();

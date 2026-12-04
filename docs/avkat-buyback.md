@@ -81,8 +81,9 @@ at least one raw token unit; zero-sized child inputs revert.
 
 ## Execution details
 
-- Revenue goes to the DAO, not the plugin. Call `budget.sync()` after incoming
-  USDC so the funded stream resumes; the fork test exercises this path.
+- Revenue goes to the DAO, not the plugin. The DAO or the manager calls
+  `budget.sync()` after incoming USDC so the funded stream resumes (it needs
+  `SYNC_PERMISSION_ID`); the fork test exercises this path.
 - OpenFill is a Dutch auction with a fixed KAT demand and an increasing USDC
   offer. Fillers compete to execute when profitable. It does not enforce an
   oracle market price or guarantee immediate execution.
@@ -98,3 +99,7 @@ at least one raw token unit; zero-sized child inputs revert.
   allowance, and requires assets to increase by at least the donation. The vault is a trusted configured dependency;
   its asset accounting must update synchronously.
 - A paused or otherwise unavailable vault blocks a donation flow atomically.
+- The donation lands at once, at a moment the trigger caller picks. An account that deposits
+  just before the trigger and withdraws just after takes a share of it from the long-term
+  holders. The flow does not prevent this: it relies on the vault to make it unprofitable, for
+  example by releasing donations into the share price over time.

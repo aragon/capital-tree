@@ -18,7 +18,7 @@ interface INodeAction {
     function budget() external view returns (IBudget);
 
     /// @notice What the node produces for its children (`output`, zero for a leaf), plus the
-    ///         actions that do the work. The node spends its whole input.
+    ///         actions that do the work. The node may spend up to its whole input.
     /// @dev `output` is the least the action accepts: the plugin checks that it arrived after the
     ///      node runs. The children get it, or everything that arrived when the node is marked
     ///      `forwardSurplus`.

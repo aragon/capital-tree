@@ -26,7 +26,7 @@ contract ComponentRegistryTest is Fixture {
 
     function testFuzz_ManagingDaoRegistersMore(bytes32 id, bytes memory metadata) public {
         (address existing,) = registry.entries(id);
-        vm.assume(existing == address(0));
+        vm.assume(existing == address(0) && id != bytes32(0));
         vm.prank(manager);
         registry.register(ComponentRegistry.Registration(id, newKeep, metadata));
 
@@ -39,6 +39,19 @@ contract ComponentRegistryTest is Fixture {
         vm.expectRevert(abi.encodeWithSelector(ComponentRegistry.AlreadyRegistered.selector, Recipes.KEEP));
         vm.prank(manager);
         registry.register(ComponentRegistry.Registration(Recipes.KEEP, newKeep, ""));
+    }
+
+    function test_RevertWhen_TheIdIsZero() public {
+        vm.expectRevert(ComponentRegistry.InvalidId.selector);
+        vm.prank(manager);
+        registry.register(ComponentRegistry.Registration(bytes32(0), newKeep, ""));
+    }
+
+    function test_RevertWhen_AnInitialIdIsZero() public {
+        ComponentRegistry.Registration[] memory _initial = new ComponentRegistry.Registration[](1);
+        _initial[0] = ComponentRegistry.Registration(bytes32(0), newKeep, "");
+        vm.expectRevert(ComponentRegistry.InvalidId.selector);
+        new ComponentRegistry(dao, _initial);
     }
 
     function test_RevertWhen_RegisterUnauthorized() public {

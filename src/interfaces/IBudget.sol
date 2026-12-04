@@ -12,7 +12,7 @@ interface IBudget {
     /// @notice The token this budget releases
     function token() external view returns (IERC20);
 
-    /// @notice What the flow spends in this trigger: the root's input, all of which it must take
+    /// @notice The most the flow can spend in this trigger: the root's input
     /// @param caller Who triggered the flow
     /// @param data The trigger's budget data, empty for a budget that needs none
     /// @return amount The amount the root receives
@@ -30,4 +30,7 @@ interface IBudget {
 interface ICheckpointedBudget is IBudget {
     /// @notice Restarts the available amount from zero
     function writeCheckpoint() external;
+
+    /// @notice Whether the budget has started: before its first checkpoint, nothing accrues
+    function started() external view returns (bool);
 }

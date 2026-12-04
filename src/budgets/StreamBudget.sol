@@ -9,12 +9,12 @@ import {Action} from "@aragon/osx-commons-contracts/src/executors/IExecutor.sol"
 import {IBudget, ICheckpointedBudget} from "../interfaces/IBudget.sol";
 import {IComponent} from "../interfaces/IComponent.sol";
 import {BaseComponent} from "../base/BaseComponent.sol";
-import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/constants.sol";
+import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID, SYNC_PERMISSION_ID} from "../lib/constants.sol";
 
 /// @title StreamBudget
 /// @notice A streaming pot whose available amount only grows while the DAO can fund it. Built
 ///         for Dutch auctions (`OpenFillAction`), where the offered amount must rise continuously
-///         and never jump.
+///         and not jump when funds arrive.
 /// @dev **Why not a plain stream.** `min(rate x elapsed, balance)` caps the amount by the balance
 ///      but does not stop the clock, so while the DAO is short the elapsed time keeps accruing out
 ///      of sight. When funds arrive, the cap lifts and the amount jumps to the whole backlog, which
@@ -27,7 +27,7 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/const
 ///      - `lastSeenBalance` is the DAO balance seen at the last checkpoint or sync. A deposit
 ///        does not move it, so the amount cannot rise above it until a transaction picks the
 ///        deposit up.
-///      - `sync()` (permissionless) records the DAO balance. If a cap is hiding growth, it also
+///      - `sync()` (`SYNC_PERMISSION_ID`) records the DAO balance. If a cap is hiding growth, it also
 ///        stores the current amount as `baseAmount` and sets `baseTimestamp` to now. The amount
 ///        is the same just before and just after a sync, so hidden growth is discarded and the
 ///        stream resumes from where it froze. An uncapped curve is left untouched, so calling it
@@ -36,7 +36,9 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/const
 ///        the spend. The plugin runs it once, after the whole flow (`commitActions`).
 ///      - The DAO balance itself caps the amount if funds leave by another path after the last
 ///        sync.
-///      - Every setter syncs first, so a parameter change never alters what has already accrued.
+///      - Every setter syncs first. A change of the rate (`setRate`) never alters what has
+///        already accrued. `setMaxBudget` applies the new cap to the whole amount at once: a cap
+///        below what has accrued hides the excess, and the next checkpoint discards it.
 ///
 ///      **Start.** Nothing accrues until the first checkpoint. The install proposal calls
 ///      `writeCheckpoint()` right after applying the installation, so the stream doesn't grow while
@@ -48,19 +50,21 @@ import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/const
 ///      auction, a filler takes it at the worst price. To resume from zero, the DAO unpauses and
 ///      calls `writeCheckpoint()` in the same proposal (it holds CHECKPOINT, and can grant itself PAUSE).
 ///
-///      **Liveness.** After a deposit the amount stays frozen until someone calls `sync()`. That
-///      is safe (the amount never rises) but stalls the stream, so operators should run a keeper
-///      or add a `sync()` action wherever revenue enters the DAO.
+///      **Liveness.** After a deposit the amount stays frozen until a holder of
+///      `SYNC_PERMISSION_ID` calls `sync()`. That is safe (the amount never rises) but stalls the
+///      stream, so the manager should sync after revenue arrives, or the proposal that brings it
+///      in should end with a `sync()` action.
 ///
-///      **Outflows by another path.** Only a sync records a fall in the DAO balance. If the token
-///      leaves the DAO by another path (another proposal or flow) and no sync follows, the curve
-///      keeps growing behind the live balance. When funds come back, the amount jumps to what
-///      accrued meanwhile, bounded by the stale `lastSeenBalance` and `maxBudget`: in an auction, a
-///      filler takes it at the worst price, and an uncapped stream pays it at once. A sync when the
-///      funds come back doesn't undo the jump. Only a sync right after the outflow prevents it, so
-///      every proposal that moves the token out of the DAO must end with a `sync()` action.
-///      Conversely, a sync while the balance is briefly low restarts the curve lower: never a loss
-///      for the DAO, but anyone can time one to slow the stream.
+///      **Outflows by another path.** Only a sync or a checkpoint records a fall in the DAO
+///      balance. If the token leaves the DAO by another path (another proposal or flow)
+///      and neither follows, the curve keeps growing behind the live balance. When funds
+///      come back, the amount jumps to what accrued meanwhile, bounded by the stale
+///      `lastSeenBalance` and `maxBudget`: in an auction, a filler takes it at the worst
+///      price, and an uncapped stream pays it at once. A sync when the funds come back
+///      doesn't undo the jump. Only a sync or a checkpoint right after the outflow
+///      prevents it, so every proposal that moves the token out of the DAO must end with a
+///      `sync()` action. Conversely, a sync while the balance is briefly low restarts the
+///      curve lower: never a loss for the DAO, but it slows the stream.
 ///
 ///      One flow per instance.
 contract StreamBudget is ICheckpointedBudget, BaseComponent {
@@ -91,24 +95,22 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
     /// @notice Emitted when the budget is initialized
     event BudgetSettingsUpdated(IERC20 token, uint256 amountPerEpoch, uint256 maxBudget, uint256 epochInterval);
 
-    /// @notice Emitted when the growth per epoch is updated
-    event AmountPerEpochUpdated(uint256 amountPerEpoch);
+    /// @notice Emitted when the rate is updated
+    event RateUpdated(uint256 amountPerEpoch, uint256 epochInterval);
 
     /// @notice Emitted when the cap is updated
     event MaxBudgetUpdated(uint256 maxBudget);
-
-    /// @notice Emitted when the epoch interval is set or updated
-    event EpochIntervalUpdated(uint256 epochInterval);
 
     /// @notice Emitted when a checkpoint restarts the amount from zero. The first one starts the stream.
     /// @param lastSeenBalance The DAO balance recorded
     event CheckpointWritten(uint256 lastSeenBalance);
 
     /// @notice Emitted when the amount is carried forward and the DAO balance recorded
-    /// @param baseAmount The amount available at the time of the sync
+    /// @param availableAmount The amount available at the time of the sync. It is the new
+    ///        `baseAmount` only when `rebased` is true.
     /// @param lastSeenBalance The DAO balance seen by the sync
     /// @param rebased Whether the base amount and timestamp were rewritten
-    event Synced(uint256 baseAmount, uint256 lastSeenBalance, bool indexed rebased);
+    event Synced(uint256 availableAmount, uint256 lastSeenBalance, bool indexed rebased);
 
     /// @notice Thrown when the token is not a contract
     error InvalidToken();
@@ -132,9 +134,8 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
         __DaoAuthorizableUpgradeable_init(_dao);
 
         token = _token;
-        _setAmountPerEpoch(_amountPerEpoch);
+        _setRate(_amountPerEpoch, _epochInterval);
         maxBudget = _maxBudget;
-        _setEpochInterval(_epochInterval);
 
         emit BudgetSettingsUpdated(_token, _amountPerEpoch, _maxBudget, _epochInterval);
     }
@@ -154,7 +155,8 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
     }
 
     /// @inheritdoc IComponent
-    /// @dev The DAO executes the commit, which writes a checkpoint
+    /// @dev The DAO executes the commit, which writes a checkpoint, and the `sync()` actions of
+    ///      its proposals
     function requiredPermissions(address _dao, address, address)
         external
         view
@@ -162,16 +164,19 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
         override
         returns (Permission[] memory _permissions)
     {
-        _permissions = new Permission[](1);
+        _permissions = new Permission[](2);
         _permissions[0] = Permission(address(this), _dao, CHECKPOINT_PERMISSION_ID);
+        _permissions[1] = Permission(address(this), _dao, SYNC_PERMISSION_ID);
     }
 
     // Lifecycle
 
     /// @notice Carries the current amount forward and records the DAO balance
-    /// @dev Permissionless: it never raises the current amount, it only lets the amount resume
-    ///      growing after a deposit (or follow the balance down after an outflow).
-    function sync() external virtual {
+    /// @dev It never raises the current amount, it only lets the amount resume growing after a
+    ///      deposit (or follow the balance down after an outflow). Not open to anyone: inside
+    ///      another flow's fill the DAO briefly holds the filler's payment, and a sync at that
+    ///      moment would record a balance the DAO never keeps.
+    function sync() external virtual auth(SYNC_PERMISSION_ID) {
         _sync(false);
     }
 
@@ -181,6 +186,11 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
     ///      auction when its demand changes, and by the install proposal to start the stream.
     function writeCheckpoint() external virtual auth(CHECKPOINT_PERMISSION_ID) {
         _writeCheckpoint();
+    }
+
+    /// @inheritdoc ICheckpointedBudget
+    function started() external view virtual returns (bool) {
+        return _started();
     }
 
     // Manager settings. Each one syncs first, so time already elapsed keeps the old values.
@@ -193,17 +203,16 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
         emit MaxBudgetUpdated(_maxBudget);
     }
 
-    /// @notice Updates how much the available amount grows per epoch
-    function setAmountPerEpoch(uint256 _amountPerEpoch) external virtual auth(SET_SETTINGS_PERMISSION_ID) {
+    /// @notice Updates the rate: how much the available amount grows per epoch, and how long an epoch is
+    /// @dev Both factors change in one call, so the stream never runs at a mix of the old and the new rate
+    function setRate(uint256 _amountPerEpoch, uint256 _epochInterval)
+        external
+        virtual
+        auth(SET_SETTINGS_PERMISSION_ID)
+    {
         _sync(true);
-        _setAmountPerEpoch(_amountPerEpoch);
-        emit AmountPerEpochUpdated(_amountPerEpoch);
-    }
-
-    /// @notice Updates the epoch interval, which changes the growth rate
-    function setEpochInterval(uint256 _epochInterval) external virtual auth(SET_SETTINGS_PERMISSION_ID) {
-        _sync(true);
-        _setEpochInterval(_epochInterval);
+        _setRate(_amountPerEpoch, _epochInterval);
+        emit RateUpdated(_amountPerEpoch, _epochInterval);
     }
 
     // Internal
@@ -223,7 +232,7 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
     }
 
     /// @dev Records the balance and restarts the curve when a cap hides growth or `_rebase` is true.
-    ///      Rate setters force a rebase; public syncs leave uncapped curves untouched to preserve rounding.
+    ///      `setRate` forces a rebase; public syncs leave uncapped curves untouched to preserve rounding.
     function _sync(bool _rebase) internal virtual {
         uint256 _balance = _daoBalance();
         uint256 _amount = _available(_balance);
@@ -250,15 +259,11 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
         emit CheckpointWritten(_balance);
     }
 
-    function _setAmountPerEpoch(uint256 _amountPerEpoch) internal virtual {
+    function _setRate(uint256 _amountPerEpoch, uint256 _epochInterval) internal virtual {
         if (_amountPerEpoch > MAX_AMOUNT_PER_EPOCH) revert InvalidAmountPerEpoch();
-        amountPerEpoch = _amountPerEpoch;
-    }
-
-    function _setEpochInterval(uint256 _epochInterval) internal virtual {
         if (_epochInterval == 0) revert InvalidEpochInterval();
+        amountPerEpoch = _amountPerEpoch;
         epochInterval = _epochInterval;
-        emit EpochIntervalUpdated(_epochInterval);
     }
 
     /// @dev The DAO's current balance of the streamed token

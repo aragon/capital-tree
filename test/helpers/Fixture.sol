@@ -23,6 +23,7 @@ import {
     PAUSE_PERMISSION_ID,
     SET_SETTINGS_PERMISSION_ID,
     CHECKPOINT_PERMISSION_ID,
+    SYNC_PERMISSION_ID,
     TRIGGER_PERMISSION_ID,
     CONFIGURE_PERMISSION_ID,
     RECORD_CLAIM_PERMISSION_ID
@@ -111,7 +112,9 @@ abstract contract Fixture is Test {
             )
         );
         dao.grant(address(_budget), manager, SET_SETTINGS_PERMISSION_ID);
+        dao.grant(address(_budget), manager, SYNC_PERMISSION_ID);
         dao.grant(address(_budget), address(dao), CHECKPOINT_PERMISSION_ID);
+        dao.grant(address(_budget), address(dao), SYNC_PERMISSION_ID);
         vm.prank(address(dao));
         _budget.writeCheckpoint(); // a stream starts at its first checkpoint
     }

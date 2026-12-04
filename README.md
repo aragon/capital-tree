@@ -5,9 +5,10 @@
 Aragon OSx plugin that runs one treasury flow per install: a **budget** feeding a **tree of
 actions**. Every node passes its output to its children, split by a splitter (fixed weights or
 custom shares) when there are several, and every branch ends in a leaf that consumes what it
-receives (transfer, burn, keep, donate). Each node runs in its own `dao.execute`, followed by
-balance checks, so a node can only ever spend what the budget released or what its parent really
-produced.
+receives (transfer, burn, keep, donate). Each node runs its DAO actions in its own `dao.execute`
+(a node with none, such as a keep, makes no DAO call), followed by balance checks on its input and
+output tokens: of its input token, a node can spend at most what the budget released or what its
+parent really produced. The plugin checks no other token.
 
 ```mermaid
 flowchart LR
@@ -23,8 +24,9 @@ flowchart LR
 
 Examples: sell token A in a Dutch auction and burn 95% of the proceeds, paying 5% as a fee; buy a
 token back and donate it to a vault's holders; let accounts claim cumulative Merkle allocations,
-optionally swapped before they're paid; pay a payroll from a stream. Any ERC20 works; native ETH
-isn't supported.
+optionally swapped before they're paid; pay a payroll from a stream. It works with ERC20 tokens
+that revert on failure and accept an approval of zero (see
+[Tokens](docs/components.md#tokens)); native ETH isn't supported.
 
 Each component is documented in [`docs/components.md`](docs/components.md). To install a flow on a
 DAO, see [Install a flow](#install-a-flow).
@@ -115,7 +117,7 @@ flowchart LR
 
 | Term | Meaning |
 |---|---|
-| **Budget** | How much of one token the flow spends in this trigger. Read once at the start of a trigger (and brought into the DAO first when its tokens sit elsewhere), committed once at the end. |
+| **Budget** | How much of one token the flow spends in this trigger, paid from the DAO's own balance. Read once at the start of a trigger, committed once at the end. |
 | **Node** | One step of the tree: an action, its children, the splitter that divides its output among them, whether it may be skipped when it receives nothing, and whether its children get everything that arrived instead of the declared output (`forwardSurplus`). Node 0 is the root and receives the budget. |
 | **Action** | A contract that plans what a node does. It never moves funds itself: it returns DAO actions, which the plugin executes through the DAO. |
 | **Branch** | A node without an action and with 2+ children. It splits its input among them unchanged. |
@@ -129,10 +131,11 @@ struct Asset { IERC20 token; uint256 amount; }
 ```
 
 A node's input is the asset it receives: the budget at the root, a share of its parent's output
-elsewhere. It spends all of it. Its output is the asset its action declares for its children: the
-least the action accepts, zero for a leaf. The children get that output, or everything that arrived
-on a node marked `forwardSurplus`. The node's splitter divides it, and `NodeExecuted` emits the input,
-what the children got and the surplus: what arrived above the declared output, forwarded or not.
+elsewhere. It can spend up to all of it. Its output is the asset its action declares for its
+children: the least the action accepts, zero for a leaf. The children get that output, or everything
+that arrived on a node marked `forwardSurplus`. The node's splitter divides it, and `NodeExecuted`
+emits the input, what the children got and the surplus: what arrived above the declared output,
+forwarded or not.
 A leaf reports no surplus, and neither does a node whose output the plugin doesn't measure (another
 token, none declared, no forwarding).
 
@@ -199,7 +202,9 @@ When a node runs:
 6. A node that receives nothing (a weight that rounds down, a splitter's 0, a parent that produced nothing) reverts, unless it's marked `skipWhenEmpty`: then it and everything below it are skipped.
 7. A node marked `forwardSurplus` gives its children everything that arrived: the output token's increase with two tokens, its input plus the net change with one.
 
-Over the whole trigger, the DAO lost at most `available` of the budget's token (`BudgetExceeded`).
+Across all the nodes, the DAO lost at most `available` of the budget's token (`BudgetExceeded`).
+This is checked before the budget commits: the commit's DAO actions run afterwards, with no balance
+check.
 
 When the flow is set (`initialize` or `setFlow`, DAO only):
 
@@ -210,6 +215,11 @@ When the flow is set (`initialize` or `setFlow`, DAO only):
 5. The budget, every action and every splitter are bound to this plugin's DAO (`ForeignComponent`).
 6. The root can't be marked `skipWhenEmpty`: a trigger with nothing to do reverts.
 7. Only a node with an action and children can be marked `forwardSurplus` (`InvalidForwardSurplus`).
+
+`setFlow` replaces the budget and the nodes and leaves permissions as they are. An OpenFill dropped
+from the flow keeps `CHECKPOINT_PERMISSION_ID` on its stream, so whoever can change its demand can
+still restart that stream. A proposal that drops an OpenFill and keeps its stream should revoke
+that permission in the same proposal.
 
 Gas and the EVM's call stack bound a flow instead, and `setFlow` checks neither: a flow past them
 saves, then every trigger reverts. Measured on a first payout:
@@ -228,7 +238,7 @@ behaves, its calls and its caveats; its settings and dependencies are in
 
 | Component                                                                       | Kind     | Does                                                                            |
 | ------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------- |
-| [`StreamBudget`](docs/components.md#streambudget)                               | Budget   | Grows at a fixed rate up to what the DAO holds and an optional cap; never jumps |
+| [`StreamBudget`](docs/components.md#streambudget)                               | Budget   | Grows at a fixed rate up to what the DAO holds and an optional cap              |
 | [`BalanceBudget`](docs/components.md#balancebudget)                             | Budget   | The DAO's whole balance of a token                                              |
 | [`MerkleClaimBudget`](docs/components.md#merkleclaimbudget)                     | Budget   | What the caller is owed under a cumulative Merkle root                          |
 | [`OpenFillAction`](docs/components.md#openfillaction)                           | Action   | Sells its input for a flat demand: a Dutch auction when a stream feeds it       |
@@ -289,6 +299,10 @@ interface ISplitter {
 
 ## Installation
 
+The DAO must run Aragon OSx v1.4.0 or later. The plugin's balance checks rely on the reentrancy
+guard in the DAO's `execute` (since v1.3.0), and the recipes grant `TRIGGER` to anyone, which older
+DAOs reject (before v1.4.0). Nothing in the contracts checks the DAO's version.
+
 A recipe declares one budget and a tree. Each node declares its own action and splitter (registry
 ID and ABI-encoded settings, as its metadata file lists them) and its children, by node index. Each
 declaration deploys a fresh clone: identical declarations never share state. ID zero means no action
@@ -302,7 +316,7 @@ trusts the registry's components. For example:
 
 ```text
 budget: StreamBudget(settings)
-  permissions: manager → SET_SETTINGS
+  permissions: manager → SET_SETTINGS, manager → SYNC
 nodes:
   0: OpenFill(settings), children [1]
      permissions: manager → SET_SETTINGS
@@ -418,8 +432,8 @@ deploys Aragon's plugin repo registry, factory and PluginSetupProcessor locally,
 
 Once per network:
 
-1. Run `just init <network>` and configure `.env` or your `vars` store. Set `DEPLOYER_KEY` and
-   `ETHERSCAN_API_KEY` for deployment and verification, plus any address overrides below.
+1. Run `just init <network>` and configure `.env` or your `vars` store. Set `ETHERSCAN_API_KEY`
+   for verification, the signer (see below), plus any address overrides below.
 2. Upload `metadata/release.json`, `metadata/build.json` and every file in `metadata/components/`
    to IPFS (any pinning service).
 3. Put each `ipfs://...` link in `metadata/uris.json`: `release`, `build`, and each component's
@@ -435,13 +449,18 @@ just deploy
 `just predeploy` simulates `script/Deploy.s.sol:Deploy` without broadcasting. `just deploy` runs
 the unit tests, broadcasts the deployment, verifies contracts and writes a log under `logs/`.
 
+Without `DEPLOYER_KEY`, the scripts sign with the signer given to forge, so the key never sits in
+the environment. Import it once into an encrypted keystore with `cast wallet import <name>
+--interactive`, then run `just deploy --account <name>`; `--ledger` works the same way. The
+deployer keeps no rights over the registry or the plugin repo.
+
 | Variable                      | Meaning                                                                |
 | ----------------------------- | ---------------------------------------------------------------------- |
 | `MANAGEMENT_DAO_ADDRESS`      | Maintains the component registry; supplied by the selected network     |
 | `PLUGIN_REPO_FACTORY_ADDRESS` | Aragon's factory; supplied by the selected network                     |
 | `PLUGIN_REPO_SUBDOMAIN`       | Optional: the name under `plugin.dao.eth`, `capital-tree` by default   |
 | `PLUGIN_REPO_MAINTAINER`      | Optional: who can publish later versions, the managing DAO by default  |
-| `DEPLOYER_KEY`                | Required signing key for both deployment and installation preparation |
+| `DEPLOYER_KEY`                | Optional: signing key for deployment and installation preparation      |
 
 Override network addresses in `.env` or an editable `.env.<network>` using the same variable names.
 
@@ -452,7 +471,7 @@ Override network addresses in `.env` or an editable `.env.<network>` using the s
    amounts (in the token's smallest unit). The manager changes the components' settings; the
    guardian pauses and unpauses the flow. They can be the same address.
 2. Select the network with `just switch <network>`. Set `INSTALL_CONFIG=config/<yours>.json`
-   and `PLUGIN_REPO=0x...` in `.env`, and configure `DEPLOYER_KEY` in `.env` or `vars`.
+   and `PLUGIN_REPO=0x...` in `.env`. Sign as for the deployment: `--account <name>`, or `DEPLOYER_KEY`.
    `PLUGIN_SETUP_PROCESSOR_ADDRESS` comes from the selected network; override it using the same name.
 3. Simulate, then broadcast the preparation:
 

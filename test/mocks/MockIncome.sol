@@ -44,7 +44,7 @@ contract IncomeAction is INodeAction {
         returns (Asset memory _output, Action[] memory _actions)
     {
         IERC20 _out = address(outToken) == address(0) ? _input.token : outToken;
-        int256 _base = _out == _input.token ? int256(_input.amount) : int256(0);
+        int256 _base = address(_out) == address(_input.token) ? int256(_input.amount) : int256(0);
         _output = Asset(_out, uint256(_base + extra));
 
         _actions = new Action[](2);

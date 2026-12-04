@@ -8,10 +8,11 @@
 ## What the system does
 
 Capital Tree is an Aragon OSx plugin that runs one treasury flow per installation: a **budget**
-releases an amount of one ERC20 token, and a **tree of actions** spends it. Each node runs in its
-own `dao.execute`, followed by balance checks, so a node can only spend what the budget released or
-what its parent really produced. Typical flows: sell a token in a Dutch auction and burn the
-proceeds, buy back and donate to a vault, pay a payroll from a stream.
+releases an amount of one ERC20 token, and a **tree of actions** spends it. Each node runs its DAO
+actions in its own `dao.execute` (a node with none makes no DAO call), followed by balance checks on
+its input and output tokens: of its input token, a node can spend at most what the budget released
+or what its parent really produced. The plugin checks no other token. Typical flows: sell a token in
+a Dutch auction and burn the proceeds, buy back and donate to a vault, pay a payroll from a stream.
 
 Read these first:
 
@@ -26,7 +27,7 @@ Read these first:
 | `src/CapitalTreePlugin.sol`            |       271 | The plugin. Validates the tree (`setFlow`), walks it on `trigger`, executes each node through the DAO and checks balances after each node and after the whole run    |
 | `src/setup/CapitalTreePluginSetup.sol` |       236 | `PluginSetup`. Deploys the plugin and every component as CREATE2 clones salted with the DAO and the recipe, and builds the permission list; verifies it on uninstall |
 | `src/registry/ComponentRegistry.sol`   |        38 | Write-once registry of component implementations, maintained by a managing DAO                                                                                       |
-| `src/budgets/StreamBudget.sol`         |       119 | Budget that grows at a fixed rate, capped by the DAO balance seen at the last sync, the live balance and an optional cap. Must never jump                            |
+| `src/budgets/StreamBudget.sol`         |       119 | Grows at a fixed rate, capped by the DAO balance at the last checkpoint or sync, the live balance and an optional cap. Must not jump on a deposit                    |
 | `src/actions/OpenFillAction.sol`       |        98 | Offers its whole input for a flat demand of another token; a Dutch auction when a stream feeds it                                                                    |
 | `src/actions/BurnAction.sol`           |        43 | Leaf: burns its input (`ERC20Burnable.burn`)                                                                                                                         |
 | `src/actions/VaultDonateAction.sol`    |        45 | Leaf: donates its input to an ERC4626 vault without minting shares                                                                                                   |
@@ -62,10 +63,10 @@ Read these first:
 
 | Role                | Holds                                                           | Can                                                                         |
 | ------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| DAO                 | `CONFIGURE` on the plugin; `CHECKPOINT` on the stream           | Replace the flow (`setFlow`); restart the stream. Fully trusted             |
+| DAO                 | `CONFIGURE` on the plugin; `CHECKPOINT`, `SYNC` on the stream   | Replace the flow (`setFlow`); restart and sync the stream. Fully trusted    |
 | Plugin              | `EXECUTE` on the DAO                                            | Run the actions that the flow's components build                            |
 | Triggerer           | `TRIGGER` on the plugin                                         | Run the flow. Usually anyone (`ANY_ADDR`), so untrusted                     |
-| Manager             | `SET_SETTINGS` on components                                    | Change a stream's rate and cap, an open fill's demand, a splitter's weights |
+| Manager             | `SET_SETTINGS` on components; `SYNC` on the stream              | Change rate, cap, demand and weights; sync the stream after a deposit       |
 | Guardian            | `PAUSE` on the plugin                                           | Pause and unpause the flow                                                  |
 | `OpenFillAction`    | `CHECKPOINT` on its stream                                      | Restart the stream when its demand changes                                  |
 | Registry maintainer | `REGISTER` on `ComponentRegistry` (granted by the managing DAO) | Register new implementations; entries are write-once                        |

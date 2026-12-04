@@ -16,7 +16,8 @@ import {
     CONFIGURE_PERMISSION_ID,
     PAUSE_PERMISSION_ID,
     SET_SETTINGS_PERMISSION_ID,
-    CHECKPOINT_PERMISSION_ID
+    CHECKPOINT_PERMISSION_ID,
+    SYNC_PERMISSION_ID
 } from "../../src/lib/constants.sol";
 
 /// @dev Shared in-memory fixture: stream -> OpenFill -> Keep. No broadcast.
@@ -83,7 +84,9 @@ abstract contract DeployFlow is Script {
         d.dao.grant(address(d.plugin), ADMIN, PAUSE_PERMISSION_ID);
         d.dao.grant(address(d.budget), ADMIN, SET_SETTINGS_PERMISSION_ID);
         d.dao.grant(address(d.action), ADMIN, SET_SETTINGS_PERMISSION_ID);
+        d.dao.grant(address(d.budget), ADMIN, SYNC_PERMISSION_ID);
         d.dao.grant(address(d.budget), address(d.dao), CHECKPOINT_PERMISSION_ID);
+        d.dao.grant(address(d.budget), address(d.dao), SYNC_PERMISSION_ID);
         d.dao.grant(address(d.budget), address(d.action), CHECKPOINT_PERMISSION_ID);
         d.solver = new GenericFillSolver(operator, d.plugin);
         d.dao.grant(address(d.plugin), address(d.solver), TRIGGER_PERMISSION_ID);
