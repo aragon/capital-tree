@@ -19,7 +19,7 @@ import {TRIGGER_PERMISSION_ID, CONFIGURE_PERMISSION_ID, PAUSE_PERMISSION_ID} fro
 /// @title CapitalTreePlugin
 /// @notice Runs one flow: a budget feeding a tree of actions. The budget gives the root its input
 ///         once; every node passes its output to its children (split by a splitter when there are
-///         several); leaves consume what they receive (transfer, burn, keep). The budget commits
+///         several); leaves output nothing (transfer, burn, keep). The budget commits
 ///         once, after the whole tree ran.
 /// @dev Every node that receives something must succeed: every node spends at most its input, and
 ///      leaves output nothing. Anything else reverts the whole trigger. A node that receives

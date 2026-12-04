@@ -47,11 +47,12 @@ xychart-beta
 | `writeCheckpoint()`                                     | `CHECKPOINT_PERMISSION_ID`   | Restarts from zero. The first call, in the install proposal, starts the stream. The plugin runs it through the DAO after every trigger. |
 | `setRate`, `setMaxBudget`                               | `SET_SETTINGS_PERMISSION_ID` | Sync first. A new rate keeps what accrued; a lower cap cuts it at once. `amountPerEpoch` ≤ `type(uint128).max`.                         |
 
-After a deposit the amount stays frozen until a holder of `SYNC_PERMISSION_ID` calls `sync()`. The
-DAO holds it, so a proposal that brings revenue in can end with a `sync()` action, and the recipes
-grant it to the manager. It isn't open to anyone: inside another flow's fill the DAO briefly holds
-the filler's payment, and a sync at that moment would record a balance the DAO never keeps. A DAO
-that runs no such flow can grant it to a keeper, or to anyone.
+Unless an [outflow went unrecorded](#outflows-by-another-path), the amount stays frozen after a
+deposit until a holder of `SYNC_PERMISSION_ID` calls `sync()`. The DAO holds it, so a proposal
+that brings revenue in can end with a `sync()` action, and the recipes grant it to the manager. It
+isn't open to anyone: inside another flow's fill the DAO briefly holds the filler's payment, and a
+sync at that moment would record a balance the DAO never keeps. A DAO that runs no such flow can
+grant it to a keeper, or to anyone.
 
 ### Start
 
