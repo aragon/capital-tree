@@ -15,7 +15,9 @@ import {
     TRIGGER_PERMISSION_ID,
     CONFIGURE_PERMISSION_ID,
     PAUSE_PERMISSION_ID,
-    SET_SETTINGS_PERMISSION_ID,
+    SET_RATE_PERMISSION_ID,
+    SET_FILL_PERMISSION_ID,
+    SET_BUDGET_PERMISSION_ID,
     CHECKPOINT_PERMISSION_ID,
     SYNC_PERMISSION_ID
 } from "../../src/lib/constants.sol";
@@ -82,8 +84,9 @@ abstract contract DeployFlow is Script {
         d.dao.grant(address(d.dao), address(d.plugin), d.dao.EXECUTE_PERMISSION_ID());
         d.dao.grant(address(d.plugin), address(d.dao), CONFIGURE_PERMISSION_ID);
         d.dao.grant(address(d.plugin), ADMIN, PAUSE_PERMISSION_ID);
-        d.dao.grant(address(d.budget), ADMIN, SET_SETTINGS_PERMISSION_ID);
-        d.dao.grant(address(d.action), ADMIN, SET_SETTINGS_PERMISSION_ID);
+        d.dao.grant(address(d.budget), ADMIN, SET_RATE_PERMISSION_ID);
+        d.dao.grant(address(d.budget), ADMIN, SET_BUDGET_PERMISSION_ID);
+        d.dao.grant(address(d.action), ADMIN, SET_FILL_PERMISSION_ID);
         d.dao.grant(address(d.budget), ADMIN, SYNC_PERMISSION_ID);
         d.dao.grant(address(d.budget), address(d.dao), CHECKPOINT_PERMISSION_ID);
         d.dao.grant(address(d.budget), address(d.dao), SYNC_PERMISSION_ID);

@@ -8,6 +8,9 @@ import {
     TRIGGER_PERMISSION_ID,
     PAUSE_PERMISSION_ID,
     SET_SETTINGS_PERMISSION_ID,
+    SET_RATE_PERMISSION_ID,
+    SET_FILL_PERMISSION_ID,
+    SET_BUDGET_PERMISSION_ID,
     SYNC_PERMISSION_ID,
     RATIO_BASE
 } from "../src/lib/constants.sol";
@@ -143,7 +146,7 @@ library Recipes {
     {
         _params.budget.id = MERKLE_CLAIM;
         _params.budget.settings = abi.encode(_token, _root);
-        _params.budget.permissions = _managerPermission(_manager);
+        _params.budget.permissions = _managerPermission(_manager, SET_BUDGET_PERMISSION_ID);
 
         _params.pluginPermissions = _pluginPermissions(_guardian);
 
@@ -185,15 +188,16 @@ library Recipes {
         _budget.id = STREAM_BUDGET;
         _budget.settings = abi.encode(_stream.token, _stream.amountPerEpoch, _stream.maxBudget, _stream.epochInterval);
 
-        _budget.permissions = new Setup.Grant[](2);
-        _budget.permissions[0] = Setup.Grant(_manager, SET_SETTINGS_PERMISSION_ID);
+        _budget.permissions = new Setup.Grant[](3);
+        _budget.permissions[0] = Setup.Grant(_manager, SET_RATE_PERMISSION_ID);
         _budget.permissions[1] = Setup.Grant(_manager, SYNC_PERMISSION_ID);
+        _budget.permissions[2] = Setup.Grant(_manager, SET_BUDGET_PERMISSION_ID);
     }
 
     function _openFill(address _manager, Swap memory _swap) private pure returns (Setup.Component memory _action) {
         _action.id = OPEN_FILL;
         _action.settings = abi.encode(_swap.demandedToken, _swap.demandPerFill);
-        _action.permissions = _managerPermission(_manager);
+        _action.permissions = _managerPermission(_manager, SET_FILL_PERMISSION_ID);
     }
 
     function _splitter(address _manager, uint32[] memory _weights)
@@ -203,7 +207,7 @@ library Recipes {
     {
         _component.id = WEIGHT_SPLITTER;
         _component.settings = abi.encode(_weights);
-        _component.permissions = _managerPermission(_manager);
+        _component.permissions = _managerPermission(_manager, SET_SETTINGS_PERMISSION_ID);
     }
 
     function _children(uint32 _child) private pure returns (uint32[] memory _indexes) {
@@ -216,9 +220,13 @@ library Recipes {
         (_indexes[0], _indexes[1]) = (_first, _second);
     }
 
-    function _managerPermission(address _manager) private pure returns (Setup.Grant[] memory _permissions) {
+    function _managerPermission(address _manager, bytes32 _permissionId)
+        private
+        pure
+        returns (Setup.Grant[] memory _permissions)
+    {
         _permissions = new Setup.Grant[](1);
-        _permissions[0] = Setup.Grant(_manager, SET_SETTINGS_PERMISSION_ID);
+        _permissions[0] = Setup.Grant(_manager, _permissionId);
     }
 
     function _pluginPermissions(address _guardian) private pure returns (Setup.Grant[] memory _permissions) {

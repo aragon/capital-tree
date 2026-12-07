@@ -21,7 +21,9 @@ import {INodeAction} from "../../src/interfaces/INodeAction.sol";
 import {Node} from "../../src/lib/types.sol";
 import {
     PAUSE_PERMISSION_ID,
-    SET_SETTINGS_PERMISSION_ID,
+    SET_RATE_PERMISSION_ID,
+    SET_FILL_PERMISSION_ID,
+    SET_BUDGET_PERMISSION_ID,
     CHECKPOINT_PERMISSION_ID,
     SYNC_PERMISSION_ID,
     TRIGGER_PERMISSION_ID,
@@ -111,7 +113,8 @@ abstract contract Fixture is Test {
                 abi.encodeCall(StreamBudget.initialize, (dao, _noDeps(), abi.encode(_token, _rate, _maxBudget, EPOCH)))
             )
         );
-        dao.grant(address(_budget), manager, SET_SETTINGS_PERMISSION_ID);
+        dao.grant(address(_budget), manager, SET_RATE_PERMISSION_ID);
+        dao.grant(address(_budget), manager, SET_BUDGET_PERMISSION_ID);
         dao.grant(address(_budget), manager, SYNC_PERMISSION_ID);
         dao.grant(address(_budget), address(dao), CHECKPOINT_PERMISSION_ID);
         dao.grant(address(_budget), address(dao), SYNC_PERMISSION_ID);
@@ -148,7 +151,7 @@ abstract contract Fixture is Test {
                 abi.encodeCall(OpenFillAction.initialize, (dao, _deps(address(_budget)), abi.encode(_demanded, DEMAND)))
             )
         );
-        dao.grant(address(_action), manager, SET_SETTINGS_PERMISSION_ID);
+        dao.grant(address(_action), manager, SET_FILL_PERMISSION_ID);
         dao.grant(address(_budget), address(_action), CHECKPOINT_PERMISSION_ID);
     }
 
@@ -159,7 +162,7 @@ abstract contract Fixture is Test {
                 abi.encodeCall(MerkleClaimBudget.initialize, (dao, _noDeps(), abi.encode(_token, _root)))
             )
         );
-        dao.grant(address(_merkle), manager, SET_SETTINGS_PERMISSION_ID);
+        dao.grant(address(_merkle), manager, SET_BUDGET_PERMISSION_ID);
         dao.grant(address(_merkle), address(dao), RECORD_CLAIM_PERMISSION_ID);
     }
 

@@ -317,13 +317,22 @@ trusts the registry's components. For example:
 
 ```text
 budget: StreamBudget(settings)
-  permissions: manager → SET_SETTINGS, manager → SYNC
+  permissions: manager → SET_RATE, manager → SET_BUDGET, manager → SYNC
 nodes:
   0: OpenFill(settings), children [1]
-     permissions: manager → SET_SETTINGS
+     permissions: manager → SET_FILL
   1: Burn()
 pluginPermissions: anyone → TRIGGER, guardian → PAUSE
 ```
+
+The standard recipes preserve the manager's full component authority: `SET_RATE` changes stream
+rates, `SET_BUDGET` changes stream caps or Merkle roots, `SET_FILL` changes demand per fill, and
+`SET_SETTINGS` changes splitter weights. Each grant is scoped to its target contract. Custom
+recipes can delegate rate and fill changes without granting budget or allocation control.
+`CONFIGURE` remains reserved for the DAO on the plugin.
+
+These are distinct permission IDs: `SET_SETTINGS` alone no longer authorizes rate, cap, root, or
+fill setters in these implementations. Integrations constructing grants must use the new IDs.
 
 On top of these, the stream requires CHECKPOINT on itself for the DAO, which commits it, and OpenFill
 requires CHECKPOINT on the stream for itself, to restart it when the demand changes. A Merkle budget

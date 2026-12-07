@@ -8,7 +8,7 @@ import {Action} from "@aragon/osx-commons-contracts/src/executors/IExecutor.sol"
 import {IBudget} from "../interfaces/IBudget.sol";
 import {IComponent} from "../interfaces/IComponent.sol";
 import {BaseComponent} from "../base/BaseComponent.sol";
-import {SET_SETTINGS_PERMISSION_ID, RECORD_CLAIM_PERMISSION_ID} from "../lib/constants.sol";
+import {SET_BUDGET_PERMISSION_ID, RECORD_CLAIM_PERMISSION_ID} from "../lib/constants.sol";
 
 /// @title MerkleClaimBudget
 /// @notice Cumulative Merkle distribution as a budget. Each leaf is (account, cumulative amount); an
@@ -89,9 +89,8 @@ contract MerkleClaimBudget is IBudget, BaseComponent {
         (address _account, uint256 _cumulative,) = _decode(_data);
 
         _actions = new Action[](1);
-        _actions[0] = Action({
-            to: address(this), value: 0, data: abi.encodeCall(this.recordClaim, (_account, _cumulative))
-        });
+        _actions[0] =
+            Action({to: address(this), value: 0, data: abi.encodeCall(this.recordClaim, (_account, _cumulative))});
     }
 
     /// @inheritdoc IComponent
@@ -117,7 +116,7 @@ contract MerkleClaimBudget is IBudget, BaseComponent {
 
     /// @notice Replaces the root, usually with higher cumulative amounts for a new round
     /// @dev Whoever holds this can direct payouts up to the DAO's balance of the token
-    function setRoot(bytes32 _root) external virtual auth(SET_SETTINGS_PERMISSION_ID) {
+    function setRoot(bytes32 _root) external virtual auth(SET_BUDGET_PERMISSION_ID) {
         _setRoot(_root);
     }
 

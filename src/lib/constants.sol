@@ -4,9 +4,17 @@ pragma solidity ^0.8.28;
 /// @dev Pauses and unpauses the plugin. Held by the guardian.
 bytes32 constant PAUSE_PERMISSION_ID = keccak256("PAUSE_PERMISSION");
 
-/// @dev Changes a component's settings: a stream's rate and cap, an open fill's demand, a
-///      splitter's weights, a Merkle root. Held by the manager.
+/// @dev Changes a splitter's allocation weights. Held by the manager.
 bytes32 constant SET_SETTINGS_PERMISSION_ID = keccak256("SET_SETTINGS_PERMISSION");
+
+/// @dev Changes a stream's amount per epoch and epoch duration. Held by the manager.
+bytes32 constant SET_RATE_PERMISSION_ID = keccak256("SET_RATE_PERMISSION");
+
+/// @dev Changes an open fill's demand per fill. Held by the manager.
+bytes32 constant SET_FILL_PERMISSION_ID = keccak256("SET_FILL_PERMISSION");
+
+/// @dev Changes a stream's cap or a Merkle budget's allocation root. Held by the manager.
+bytes32 constant SET_BUDGET_PERMISSION_ID = keccak256("SET_BUDGET_PERMISSION");
 
 /// @dev Calls `trigger()` on the plugin
 bytes32 constant TRIGGER_PERMISSION_ID = keccak256("TRIGGER_PERMISSION");

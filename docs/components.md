@@ -45,7 +45,8 @@ xychart-beta
 | ------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `sync()`                                                | `SYNC_PERMISSION_ID`         | Carries the current amount forward and records the DAO balance. Never raises the amount.                                                |
 | `writeCheckpoint()`                                     | `CHECKPOINT_PERMISSION_ID`   | Restarts from zero. The first call, in the install proposal, starts the stream. The plugin runs it through the DAO after every trigger. |
-| `setRate`, `setMaxBudget`                               | `SET_SETTINGS_PERMISSION_ID` | Sync first. A new rate keeps what accrued; a lower cap cuts it at once. `amountPerEpoch` ≤ `type(uint128).max`.                         |
+| `setRate` | `SET_RATE_PERMISSION_ID` | Syncs first and keeps accrued availability. Changes amount per epoch and epoch duration; `amountPerEpoch` ≤ `type(uint128).max`. |
+| `setMaxBudget` | `SET_BUDGET_PERMISSION_ID` | Syncs first. A lower cap cuts availability at once; 0 removes the cap. |
 
 Unless an [outflow went unrecorded](#outflows-by-another-path), the amount stays frozen after a
 deposit until a holder of `SYNC_PERMISSION_ID` calls `sync()`. The DAO holds it, so a proposal
@@ -107,7 +108,7 @@ raises the cumulative amounts for the next round.
 - **Records** the claim with `recordClaim` when the budget commits, after the whole tree ran, so it
   rolls back with the flow. The budget requires `RECORD_CLAIM_PERMISSION_ID` for the DAO, which the
   setup grants.
-- **Settings**: `setRoot` (`SET_SETTINGS_PERMISSION_ID`). Whoever holds it can direct payouts up to the
+- **Settings**: `setRoot` (`SET_BUDGET_PERMISSION_ID`). Whoever holds it can direct payouts up to the
   DAO's balance of the token.
 - **One flow per instance**: a second flow on the same budget could pay a claim again from a node's
   callback before the first one records it.
@@ -136,7 +137,7 @@ finds the trade worth it first calls `trigger()` and fills it.
   whole budget, not just the auction's share.
 - **Checks**: the DAO received at least `demandPerFill` of B, or the whole trigger reverts.
 - **Tokens**: the batch ends by approving zero of A to the filler, see [Tokens](#tokens).
-- **Settings**: `setDemandPerFill` (`SET_SETTINGS_PERMISSION_ID`) restarts a started auction, so
+- **Settings**: `setDemandPerFill` (`SET_FILL_PERMISSION_ID`) restarts a started auction, so
   the action requires `CHECKPOINT_PERMISSION_ID` on its budget, which the setup grants. The
   stream's `setMaxBudget` moves the worst price: raising the cap lowers it.
 - **Leaving a flow**: `setFlow` doesn't revoke that permission. A proposal that drops the action
