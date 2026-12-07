@@ -328,8 +328,21 @@ pluginPermissions: anyone → TRIGGER, guardian → PAUSE
 The standard recipes preserve the manager's full component authority: `SET_RATE` changes stream
 rates, `SET_BUDGET` changes stream caps or Merkle roots, `SET_FILL` changes demand per fill, and
 `SET_SETTINGS` changes splitter weights. Each grant is scoped to its target contract. Custom
-recipes can delegate rate and fill changes without granting budget or allocation control.
-`CONFIGURE` remains reserved for the DAO on the plugin.
+recipes can grant access to individual setters, but their economic effects remain coupled:
+
+- `SET_RATE` controls how quickly funds become available again after each fill. `maxBudget` caps
+  each fill, not cumulative spending; a high rate can allow repeated fills to spend the DAO's
+  entire balance of the streamed token rapidly without changing the cap.
+- `SET_FILL` controls the accepted exchange rate through `demandPerFill`. A very low demand can
+  sell the offered tokens for very little. Calling the setter also resets the whole started
+  stream, including accrual for other branches sharing it, even if the demand value is unchanged.
+- `setRate()` and `setMaxBudget()` sync the stream internally, so withholding `SYNC` does not
+  prevent holders of `SET_RATE` or `SET_BUDGET` from recording the current DAO balance.
+
+Delegating these setters therefore requires trust over spending speed, price, and stream timing;
+the permission split alone does not enforce independent economic limits. The standard recipes
+still grant all these controls to the manager. `CONFIGURE` remains reserved for the DAO on the
+plugin. See the [component operating guidance](docs/components.md#delegation-and-spending-limits).
 
 These are distinct permission IDs: `SET_SETTINGS` alone no longer authorizes rate, cap, root, or
 fill setters in these implementations. Integrations constructing grants must use the new IDs.
