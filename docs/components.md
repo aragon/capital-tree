@@ -45,14 +45,33 @@ xychart-beta
 | ------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `sync()`                                                | `SYNC_PERMISSION_ID`         | Carries the current amount forward and records the DAO balance. Never raises the amount.                                                |
 | `writeCheckpoint()`                                     | `CHECKPOINT_PERMISSION_ID`   | Restarts from zero. The first call, in the install proposal, starts the stream. The plugin runs it through the DAO after every trigger. |
-| `setRate`, `setMaxBudget`                               | `SET_SETTINGS_PERMISSION_ID` | Sync first. A new rate keeps what accrued; a lower cap cuts it at once. `amountPerEpoch` ≤ `type(uint128).max`.                         |
+| `setRate` | `SET_RATE_PERMISSION_ID` | Syncs first and keeps accrued availability. Changes amount per epoch and epoch duration; `amountPerEpoch` ≤ `type(uint128).max`. |
+| `setMaxBudget` | `SET_BUDGET_PERMISSION_ID` | Syncs first. A lower cap cuts availability at once; 0 removes the cap. |
 
-Unless an [outflow went unrecorded](#outflows-by-another-path), the amount stays frozen after a
-deposit until a holder of `SYNC_PERMISSION_ID` calls `sync()`. The DAO holds it, so a proposal
-that brings revenue in can end with a `sync()` action, and the recipes grant it to the manager. It
-isn't open to anyone: inside another flow's fill the DAO briefly holds the filler's payment, and a
-sync at that moment would record a balance the DAO never keeps. A DAO that runs no such flow can
-grant it to a keeper, or to anyone.
+Unless an [outflow went unrecorded](#outflows-by-another-path), a deposit does not lift the recorded
+balance limit until a sync or checkpoint records it. The DAO holds `SYNC_PERMISSION_ID`, so a
+proposal that brings revenue in can end with a `sync()` action, and the recipes grant it to the
+manager. `setRate()` and `setMaxBudget()` also sync internally, even when called with unchanged
+values; their callers do not need a separate `SYNC` grant. A checkpoint records the balance too,
+but resets accrued availability to zero.
+
+Sync isn't open to anyone: inside another flow's fill the DAO briefly holds the filler's payment,
+and a sync at that moment would record a balance the DAO never keeps. Consider the setter and
+checkpoint paths as well when deciding who may record that balance.
+
+### Delegation and spending limits
+
+`maxBudget` limits the amount available for one trigger, not spending over a day or over the
+stream's lifetime. After each fill, availability starts growing again. A holder of `SET_RATE`
+can raise the rate so repeated fills rapidly spend the DAO's entire balance of the streamed
+token without changing `maxBudget`. Keeping `SET_BUDGET` with governance does not impose a
+cumulative spending limit on the rate operator.
+
+For an OpenFill flow, `SET_FILL` also controls the price accepted and can reset the whole stream,
+as described [below](#openfillaction). Treat rate, fill, and budget setters as economically
+significant powers when delegating them to an operator or bot. The separate permission IDs
+control which functions can be called; they do not enforce a spending schedule, a market-price
+floor, or exclusive access to syncing. The standard recipes grant all of them to the manager.
 
 ### Start
 
@@ -72,8 +91,9 @@ and can grant itself PAUSE).
 
 ### Outflows by another path
 
-Only a `sync()` or a checkpoint records a fall in the DAO balance. If another proposal or flow moves
-the token out and neither follows, the curve keeps growing behind the live balance, and when funds
+Only a sync (including one performed by a setter) or a checkpoint records a fall in the DAO
+balance. If another proposal or flow moves the token out and neither follows, the curve keeps
+growing behind the live balance, and when funds
 come back the amount jumps to what accrued meanwhile, bounded by the balance seen at the last
 checkpoint or sync and by the cap. In an auction, a filler takes that jump at the worst price; an
 uncapped stream pays it at once. A sync when the funds come back doesn't undo it, so **every
@@ -107,7 +127,7 @@ raises the cumulative amounts for the next round.
 - **Records** the claim with `recordClaim` when the budget commits, after the whole tree ran, so it
   rolls back with the flow. The budget requires `RECORD_CLAIM_PERMISSION_ID` for the DAO, which the
   setup grants.
-- **Settings**: `setRoot` (`SET_SETTINGS_PERMISSION_ID`). Whoever holds it can direct payouts up to the
+- **Settings**: `setRoot` (`SET_BUDGET_PERMISSION_ID`). Whoever holds it can direct payouts up to the
   DAO's balance of the token.
 - **One flow per instance**: a second flow on the same budget could pay a claim again from a node's
   callback before the first one records it.
@@ -136,9 +156,16 @@ finds the trade worth it first calls `trigger()` and fills it.
   whole budget, not just the auction's share.
 - **Checks**: the DAO received at least `demandPerFill` of B, or the whole trigger reverts.
 - **Tokens**: the batch ends by approving zero of A to the filler, see [Tokens](#tokens).
-- **Settings**: `setDemandPerFill` (`SET_SETTINGS_PERMISSION_ID`) restarts a started auction, so
+- **Settings**: `setDemandPerFill` (`SET_FILL_PERMISSION_ID`) restarts a started auction, so
   the action requires `CHECKPOINT_PERMISSION_ID` on its budget, which the setup grants. The
-  stream's `setMaxBudget` moves the worst price: raising the cap lowers it.
+  caller does not need its own checkpoint permission. Even setting the same demand resets the
+  whole stream's accrued availability to zero and records the DAO balance; frequent updates can
+  keep delaying fills and payouts to every branch sharing that budget. Funds remain in the DAO,
+  and the stream's rate and cap do not change.
+- **Delegation**: `SET_FILL` can lower demand to a very small positive amount, allowing the offered
+  tokens to be sold for very little if the rest of the flow's checks pass. There is no enforced
+  market-price floor. The stream's `setMaxBudget` also moves the worst price: raising the cap
+  lowers it. A fixed cap alone therefore does not protect the exchange rate from a fill operator.
 - **Leaving a flow**: `setFlow` doesn't revoke that permission. A proposal that drops the action
   and keeps its stream should revoke it, or a demand change on the dropped action still restarts
   the stream.

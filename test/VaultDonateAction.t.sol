@@ -10,6 +10,7 @@ import {IDonationVault} from "../src/interfaces/IDonationVault.sol";
 import {Recipes} from "../script/Recipes.sol";
 import {BuybackDonateFixture} from "./helpers/BuybackDonateFixture.sol";
 import {OpenFillAction} from "../src/actions/OpenFillAction.sol";
+import {WeightSplitter} from "../src/splitters/WeightSplitter.sol";
 import {MockFiller} from "./mocks/MockFiller.sol";
 
 contract DonationVaultMock is ERC20 {
@@ -69,6 +70,29 @@ contract VaultDonateActionTest is BuybackDonateFixture {
         assertEq(tokenB.balanceOf(fee), 1 ether);
         _assertDonation(999 ether);
         assertEq(tokenB.balanceOf(address(dao)), DAO_B);
+    }
+
+    function test_ManagerRetainsAllDonationSettings() public {
+        _install(10);
+        OpenFillAction _fill = OpenFillAction(address(plugin.nodes()[0].action));
+        WeightSplitter _splitter = WeightSplitter(address(plugin.nodes()[0].splitter));
+        uint32[] memory _weights = new uint32[](2);
+        (_weights[0], _weights[1]) = (100_000, 900_000);
+
+        vm.startPrank(manager);
+        budget.setRate(2 * RATE, EPOCH);
+        budget.setMaxBudget(2 * STREAM_CAP);
+        budget.sync();
+        _fill.setDemandPerFill(2 * DEMAND);
+        _splitter.setWeights(_weights);
+        vm.stopPrank();
+
+        vm.warp(block.timestamp + EPOCH);
+        filler.fill("");
+        assertEq(tokenA.balanceOf(address(filler)), 2 * RATE);
+        assertEq(budget.maxBudget(), 2 * STREAM_CAP);
+        assertEq(tokenB.balanceOf(fee), 200 ether);
+        _assertDonation(1800 ether);
     }
 
     function testFuzz_DonationFailureAlsoRollsBackFee(uint256 _bps) public {

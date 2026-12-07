@@ -9,7 +9,12 @@ import {Action} from "@aragon/osx-commons-contracts/src/executors/IExecutor.sol"
 import {IBudget, ICheckpointedBudget} from "../interfaces/IBudget.sol";
 import {IComponent} from "../interfaces/IComponent.sol";
 import {BaseComponent} from "../base/BaseComponent.sol";
-import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID, SYNC_PERMISSION_ID} from "../lib/constants.sol";
+import {
+    SET_BUDGET_PERMISSION_ID,
+    SET_RATE_PERMISSION_ID,
+    CHECKPOINT_PERMISSION_ID,
+    SYNC_PERMISSION_ID
+} from "../lib/constants.sol";
 
 /// @title StreamBudget
 /// @notice A streaming pot whose available amount only grows while the DAO can fund it. Built
@@ -199,7 +204,7 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
 
     /// @notice Updates the cap on the available amount (0 for no cap)
     /// @dev Does not force a rebase; syncing still rebases when a cap hides growth
-    function setMaxBudget(uint256 _maxBudget) external virtual auth(SET_SETTINGS_PERMISSION_ID) {
+    function setMaxBudget(uint256 _maxBudget) external virtual auth(SET_BUDGET_PERMISSION_ID) {
         _sync(false);
         maxBudget = _maxBudget;
         emit MaxBudgetUpdated(_maxBudget);
@@ -207,11 +212,7 @@ contract StreamBudget is ICheckpointedBudget, BaseComponent {
 
     /// @notice Updates the rate: how much the available amount grows per epoch, and how long an epoch is
     /// @dev Both factors change in one call, so the stream never runs at a mix of the old and the new rate
-    function setRate(uint256 _amountPerEpoch, uint256 _epochInterval)
-        external
-        virtual
-        auth(SET_SETTINGS_PERMISSION_ID)
-    {
+    function setRate(uint256 _amountPerEpoch, uint256 _epochInterval) external virtual auth(SET_RATE_PERMISSION_ID) {
         _sync(true);
         _setRate(_amountPerEpoch, _epochInterval);
         emit RateUpdated(_amountPerEpoch, _epochInterval);

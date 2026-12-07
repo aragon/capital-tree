@@ -13,6 +13,8 @@ import {CapitalTreePlugin} from "../src/CapitalTreePlugin.sol";
 import {IBudget} from "../src/interfaces/IBudget.sol";
 import {Node} from "../src/lib/types.sol";
 import {StreamBudget} from "../src/budgets/StreamBudget.sol";
+import {MerkleClaimBudget} from "../src/budgets/MerkleClaimBudget.sol";
+import {OpenFillAction} from "../src/actions/OpenFillAction.sol";
 import {ComponentRegistry} from "../src/registry/ComponentRegistry.sol";
 import {WeightSplitter} from "../src/splitters/WeightSplitter.sol";
 import {
@@ -20,6 +22,9 @@ import {
     CONFIGURE_PERMISSION_ID,
     PAUSE_PERMISSION_ID,
     SET_SETTINGS_PERMISSION_ID,
+    SET_RATE_PERMISSION_ID,
+    SET_FILL_PERMISSION_ID,
+    SET_BUDGET_PERMISSION_ID,
     CHECKPOINT_PERMISSION_ID,
     SYNC_PERMISSION_ID
 } from "../src/lib/constants.sol";
@@ -225,6 +230,51 @@ contract CapitalTreePluginSetupTest is Fixture {
         assertFalse(dao.hasPermission(address(_plugin), manager, PAUSE_PERMISSION_ID, ""), "manager can't pause");
     }
 
+    function test_ManagerRetainsAllBuybackSettings() public {
+        (CapitalTreePlugin _plugin,) = _install(_buyback());
+        StreamBudget _budget = StreamBudget(address(_plugin.budget()));
+        Node[] memory _nodes = _plugin.nodes();
+        OpenFillAction _fill = OpenFillAction(address(_nodes[0].action));
+        WeightSplitter _splitter = WeightSplitter(address(_nodes[0].splitter));
+        uint32[] memory _shares = _weights();
+        (_shares[0], _shares[1]) = (900_000, 100_000);
+
+        vm.startPrank(manager);
+        _budget.setRate(2 * RATE, 2 * EPOCH);
+        _budget.setMaxBudget(2 * STREAM_CAP);
+        _budget.sync();
+        _fill.setDemandPerFill(2 * DEMAND);
+        _splitter.setWeights(_shares);
+        vm.stopPrank();
+
+        assertEq(_budget.amountPerEpoch(), 2 * RATE);
+        assertEq(_budget.epochInterval(), 2 * EPOCH);
+        assertEq(_budget.maxBudget(), 2 * STREAM_CAP);
+        assertEq(_fill.demandPerFill(), 2 * DEMAND);
+        assertEq(_splitter.weights()[1], 100_000);
+        assertFalse(dao.hasPermission(address(_budget), manager, SET_SETTINGS_PERMISSION_ID, ""));
+        assertFalse(dao.hasPermission(address(_fill), manager, SET_SETTINGS_PERMISSION_ID, ""));
+    }
+
+    function test_MerkleBudgetPermissionIsGrantedAndRevoked() public {
+        (CapitalTreePlugin _plugin, address[] memory _helpers) =
+            _install(Recipes.merkleClaim(manager, guardian, tokenA, bytes32(0)));
+        MerkleClaimBudget _budget = MerkleClaimBudget(address(_plugin.budget()));
+        bytes32 _root = _leafHash(alice, 1 ether);
+        vm.prank(manager);
+        _budget.setRoot(_root);
+        assertEq(_budget.root(), _root);
+        assertTrue(dao.hasPermission(address(_budget), manager, SET_BUDGET_PERMISSION_ID, ""));
+        assertFalse(dao.hasPermission(address(_budget), manager, SET_SETTINGS_PERMISSION_ID, ""));
+
+        dao.applyMultiTargetPermissions(
+            _prepareUninstall(
+                _plugin, _helpers, abi.decode(installationPermissions, (PermissionLib.MultiTargetPermission[]))
+            )
+        );
+        assertFalse(dao.hasPermission(address(_budget), manager, SET_BUDGET_PERMISSION_ID, ""));
+    }
+
     function test_UninstallRevokesEverything() public {
         (CapitalTreePlugin _plugin, address[] memory _helpers) = _install(_buyback());
         PermissionLib.MultiTargetPermission[] memory _original =
@@ -325,7 +375,7 @@ contract CapitalTreePluginSetupTest is Fixture {
 
         assertTrue(dao.hasPermission(_budget, address(dao), CHECKPOINT_PERMISSION_ID, ""), "dao checkpoint");
         assertTrue(dao.hasPermission(_budget, _action, CHECKPOINT_PERMISSION_ID, ""), "action checkpoint");
-        assertFalse(dao.hasPermission(_action, manager, SET_SETTINGS_PERMISSION_ID, ""), "no manager");
+        assertFalse(dao.hasPermission(_action, manager, SET_FILL_PERMISSION_ID, ""), "no manager");
     }
 
     function test_GrantTargetsAreAlwaysInstallationContracts() public {
@@ -472,8 +522,10 @@ contract CapitalTreePluginSetupTest is Fixture {
         assertEq(dao.hasPermission(_plugin, address(0xA11CE), TRIGGER_PERMISSION_ID, ""), _expected, "trigger");
         assertEq(dao.hasPermission(_plugin, address(dao), CONFIGURE_PERMISSION_ID, ""), _expected, "configure");
         assertEq(dao.hasPermission(_plugin, guardian, PAUSE_PERMISSION_ID, ""), _expected, "pause plugin");
-        assertEq(dao.hasPermission(_budget, manager, SET_SETTINGS_PERMISSION_ID, ""), _expected, "manage budget");
-        assertEq(dao.hasPermission(_action, manager, SET_SETTINGS_PERMISSION_ID, ""), _expected, "manage action");
+        assertEq(dao.hasPermission(_budget, manager, SET_RATE_PERMISSION_ID, ""), _expected, "set rate");
+        assertEq(dao.hasPermission(_budget, manager, SET_BUDGET_PERMISSION_ID, ""), _expected, "set budget");
+        assertEq(dao.hasPermission(_helpers[2], manager, SET_SETTINGS_PERMISSION_ID, ""), _expected, "set weights");
+        assertEq(dao.hasPermission(_action, manager, SET_FILL_PERMISSION_ID, ""), _expected, "set fill");
         assertEq(dao.hasPermission(_budget, manager, SYNC_PERMISSION_ID, ""), _expected, "manager sync");
         assertEq(dao.hasPermission(_budget, address(dao), CHECKPOINT_PERMISSION_ID, ""), _expected, "dao checkpoint");
         assertEq(dao.hasPermission(_budget, address(dao), SYNC_PERMISSION_ID, ""), _expected, "dao sync");

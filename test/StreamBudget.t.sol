@@ -7,7 +7,7 @@ import {ProxyLib} from "@aragon/osx-commons-contracts/src/utils/deployment/Proxy
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {StreamBudget} from "../src/budgets/StreamBudget.sol";
 import {OpenFillAction} from "../src/actions/OpenFillAction.sol";
-import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID, SYNC_PERMISSION_ID} from "../src/lib/constants.sol";
+import {SET_RATE_PERMISSION_ID, CHECKPOINT_PERMISSION_ID, SYNC_PERMISSION_ID} from "../src/lib/constants.sol";
 import {Fixture} from "./helpers/Fixture.sol";
 
 contract StreamBudgetTest is Fixture {
@@ -179,7 +179,7 @@ contract StreamBudgetTest is Fixture {
     function test_RevertWhen_SetterUnauthorized() public {
         vm.expectRevert(
             abi.encodeWithSelector(
-                DaoUnauthorized.selector, address(dao), address(budget), address(this), SET_SETTINGS_PERMISSION_ID
+                DaoUnauthorized.selector, address(dao), address(budget), address(this), SET_RATE_PERMISSION_ID
             )
         );
         budget.setRate(1, EPOCH);
@@ -211,7 +211,7 @@ contract StreamBudgetTest is Fixture {
                 abi.encodeCall(StreamBudget.initialize, (dao, _noDeps(), abi.encode(tokenA, RATE, 0, EPOCH)))
             )
         );
-        dao.grant(address(_budget), manager, SET_SETTINGS_PERMISSION_ID);
+        dao.grant(address(_budget), manager, SET_RATE_PERMISSION_ID);
         dao.grant(address(_budget), manager, SYNC_PERMISSION_ID);
         dao.grant(address(_budget), address(dao), CHECKPOINT_PERMISSION_ID);
 

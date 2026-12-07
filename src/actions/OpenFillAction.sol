@@ -10,7 +10,7 @@ import {IFiller} from "../interfaces/IFiller.sol";
 import {IComponent} from "../interfaces/IComponent.sol";
 import {BaseAction} from "./base/BaseAction.sol";
 import {Asset} from "../lib/types.sol";
-import {SET_SETTINGS_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/constants.sol";
+import {SET_FILL_PERMISSION_ID, CHECKPOINT_PERMISSION_ID} from "../lib/constants.sol";
 
 /// @title OpenFillAction
 /// @notice Take-it-or-leave-it swap priced as a Dutch auction. It offers its whole input; the DAO
@@ -138,7 +138,7 @@ contract OpenFillAction is BaseAction {
     /// @notice Updates how much must come back per fill, and restarts the budget from zero if it has started
     /// @dev Restarts the whole budget, not just this node's share of it. The action needs
     ///      CHECKPOINT_PERMISSION_ID on its budget.
-    function setDemandPerFill(uint256 _demandPerFill) external virtual auth(SET_SETTINGS_PERMISSION_ID) {
+    function setDemandPerFill(uint256 _demandPerFill) external virtual auth(SET_FILL_PERMISSION_ID) {
         _setDemandPerFill(_demandPerFill);
         _restartAuction();
     }
